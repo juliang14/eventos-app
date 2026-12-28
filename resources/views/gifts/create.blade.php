@@ -1,10 +1,18 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="container py-5">
-    <div class="card shadow-lg border-0 rounded-4">
+<div class="pagina pagina--angosta">
+    <a class="volver" href="{{ route('gifts.index') }}"><i class="bi bi-arrow-left"></i>Regalos</a>
+
+    <header class="encabezado">
+        <div>
+            <h1 class="encabezado__titulo">Agregar regalo</h1>
+            <p class="encabezado__texto">Aparecerá en la lista que ven tus invitados al confirmar su asistencia.</p>
+        </div>
+    </header>
+
+    <div class="card">
         <div class="card-body p-4">
-            <h4 class="text-center fw-bold mb-4 text-secondary">Agregar Regalo</h4>
 
             <form action="{{ route('gifts.store') }}" method="POST" enctype="multipart/form-data" id="giftForm">
                 @csrf
@@ -97,9 +105,9 @@
                 </div>
 
                 {{-- BOTONES --}}
-                <div class="d-flex justify-content-end mt-4">
-                    <a href="{{ route('gifts.index') }}" class="btn btn-secondary me-2 px-4">Cancelar</a>
-                    <button type="submit" class="btn btn-success px-4">
+                <div class="formulario__pie">
+                    <a href="{{ route('gifts.index') }}" class="btn btn-secondary order-2">Cancelar</a>
+                    <button type="submit" class="btn btn-primary order-1">
                         <i class="bi bi-save me-2"></i> Guardar Regalo
                     </button>
                 </div>
@@ -115,10 +123,6 @@
         cursor: not-allowed;
         color: #6c757d;
         opacity: 1;
-    }
-
-    h4 {
-        letter-spacing: 0.3px;
     }
 
     #previewImage {

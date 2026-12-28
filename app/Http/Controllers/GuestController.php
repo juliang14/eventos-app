@@ -49,7 +49,7 @@ class GuestController extends Controller
         Guest::create($request->all());
 
         return redirect()->route('guests.index')
-            ->with('success', '🎉 Invitado registrado correctamente.');
+            ->with('success', 'Invitado registrado correctamente.');
     }
 
     /**
@@ -80,7 +80,7 @@ class GuestController extends Controller
         $guest->update($request->all());
 
         return redirect()->route('guests.index')
-            ->with('success', '✅ Invitado actualizado correctamente.');
+            ->with('success', 'Invitado actualizado correctamente.');
     }
 
     /**
@@ -91,7 +91,7 @@ class GuestController extends Controller
         $guest->delete();
 
         return redirect()->route('guests.index')
-            ->with('success', '🗑️ Invitado eliminado correctamente.');
+            ->with('success', 'Invitado eliminado correctamente.');
     }
 
     /**

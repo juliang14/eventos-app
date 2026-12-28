@@ -6,6 +6,8 @@ use App\Jobs\SendWhatsAppInvitation;
 use App\Models\Event;
 use App\Models\Guest;
 use App\Models\SendInvitation;
+use App\Services\WhatsAppClient;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -95,10 +97,24 @@ class SendInvitationController extends Controller
         $porCorreo = in_array($channel, ['email', 'both'], true);
         $porWhatsApp = in_array($channel, ['whatsapp', 'both'], true);
 
+        // Sin WhatsApp conectado no se encola nada: todos los envíos fallarían
+        if ($porWhatsApp && ($respuesta = $this->whatsappDesconectado())) {
+            return $respuesta;
+        }
+
         $guestsQuery = Guest::where('event_id', $event->id);
 
         if (!empty($data['guest_ids'])) {
             $guestsQuery->whereIn('id', $data['guest_ids']);
+        }
+
+        // Envío general: solo a quienes faltan (ver idsYaAtendidos)
+        if (empty($data['guest_ids']) && empty($data['resend_failed'])) {
+            $excludedIds = $this->idsYaAtendidos($event);
+
+            if (!empty($excludedIds)) {
+                $guestsQuery->whereNotIn('id', $excludedIds);
+            }
         }
 
         if (!empty($data['resend_failed'])) {
@@ -192,7 +208,7 @@ class SendInvitationController extends Controller
     /**
      * Enviar todas las invitaciones por WhatsApp.
      *
-     * Encola a los invitados con teléfono que aún no la han recibido.
+     * Encola a los invitados con teléfono a quienes todavía no se les ha enviado.
      * Ruta esperada: POST /send-invitations/whatsapp
      */
     public function sendAllWhatsApp(Request $request)
@@ -204,19 +220,13 @@ class SendInvitationController extends Controller
 
         $event = Event::findOrFail($data['event_id']);
 
-        // 🔹 No repetir a quien ya le llegó ni a quien sigue en cola
-        //    (un "pending" de más de 3 horas se considera perdido y se vuelve a encolar)
-        $excludedIds = SendInvitation::where('event_id', $event->id)
-            ->where('channel', SendInvitation::CHANNEL_WHATSAPP)
-            ->where(function ($query) {
-                $query->where('status', SendInvitation::STATUS_SENT)
-                    ->orWhere(function ($query) {
-                        $query->where('status', SendInvitation::STATUS_PENDING)
-                            ->where('updated_at', '>=', now()->subHours(3));
-                    });
-            })
-            ->pluck('guest_id')
-            ->toArray();
+        // Sin WhatsApp conectado no se encola nada: todos los envíos fallarían
+        if ($respuesta = $this->whatsappDesconectado()) {
+            return $respuesta;
+        }
+
+        // 🔹 Solo a quienes faltan (ver idsYaAtendidos)
+        $excludedIds = $this->idsYaAtendidos($event);
 
         // 🔹 Traer solo invitados con teléfono
         $guests = Guest::where('event_id', $event->id)
@@ -230,7 +240,7 @@ class SendInvitationController extends Controller
         if ($guests->isEmpty()) {
             return response()->json([
                 'success' => true,
-                'message' => 'No hay invitados pendientes por enviar (ya fueron enviados o están en cola).',
+                'message' => 'No hay invitados pendientes por enviar. Las que fallaron se reenvían con «Reenviar las que fallaron».',
                 'sent' => 0,
                 'failed' => 0,
                 'queued' => 0,
@@ -255,6 +265,48 @@ class SendInvitationController extends Controller
             'queued' => $queued,
             'processed' => $queued,
         ]);
+    }
+
+    /**
+     * Invitados que NO entran en un envío general ("Enviar a quienes faltan"):
+     * los que ya la recibieron, los que siguen en cola y los que fallaron
+     * (esos se reenvían aparte, con "Reenviar las que fallaron").
+     * Un "pending" de más de 3 horas se considera perdido y vuelve a entrar.
+     */
+    private function idsYaAtendidos(Event $event): array
+    {
+        return SendInvitation::where('event_id', $event->id)
+            ->where(function ($query) {
+                $query->whereIn('status', [SendInvitation::STATUS_SENT, SendInvitation::STATUS_FAILED])
+                    ->orWhere(function ($query) {
+                        $query->where('status', SendInvitation::STATUS_PENDING)
+                            ->where('updated_at', '>=', now()->subHours(3));
+                    });
+            })
+            ->pluck('guest_id')
+            ->toArray();
+    }
+
+    /**
+     * Devuelve la respuesta de error si WhatsApp no tiene un número vinculado
+     * (o no responde), o null si se puede enviar.
+     */
+    private function whatsappDesconectado(): ?JsonResponse
+    {
+        try {
+            $estado = app(WhatsAppClient::class)->qr();
+
+            if ($estado->successful() && $estado->json('connected') === true) {
+                return null;
+            }
+        } catch (Throwable $e) {
+            // Se trata igual que "no conectado".
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => 'WhatsApp no está conectado. Conéctalo desde la barra superior y vuelve a intentar.',
+        ], 409);
     }
 
     /**

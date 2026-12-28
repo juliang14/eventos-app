@@ -1,13 +1,18 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="p-6">
-
-    {{-- 🏷️ Título centrado --}}
-    <div class="text-center mb-6">
-        <h1 class="text-3xl font-bold text-gray-800">Invitados 🎉</h1>
-        <p class="text-gray-600 text-sm mt-1">Administra, importa y gestiona los invitados de tus eventos.</p>
-    </div>
+<div class="pagina">
+    <header class="encabezado">
+        <div>
+            <h1 class="encabezado__titulo">Invitados</h1>
+            <p class="encabezado__texto">Agrégalos uno por uno o impórtalos desde Excel. Cada invitado pertenece a un evento.</p>
+        </div>
+        <div class="encabezado__acciones">
+            <a href="{{ route('guests.create') }}" class="btn btn-primary">
+                <i class="bi bi-person-plus me-1"></i>Nuevo invitado
+            </a>
+        </div>
+    </header>
 
     {{-- 🎛️ Card: Importar Excel y Acciones --}}
     <div class="card mb-4 shadow-sm">
@@ -38,11 +43,7 @@
                         <i class="bi bi-download"></i> Descargar formato
                     </a>
 
-                    <a href="{{ route('guests.create') }}" class="btn btn-primary flex-grow-1">
-                        <i class="bi bi-person-plus"></i> Nuevo invitado
-                    </a>
-
-                    <button type="submit" class="btn btn-success flex-grow-1">
+                    <button type="submit" class="btn btn-outline-primary flex-grow-1">
                         <i class="bi bi-upload"></i> Importar Excel
                     </button>
                 </div>
@@ -53,15 +54,11 @@
 
     {{-- ✅ Mensajes de estado --}}
     @if (session('success'))
-        <div class="mb-4 bg-green-100 text-green-800 px-4 py-2 rounded">
-            ✅ {{ session('success') }}
-        </div>
+        <div class="alert alert-success" role="alert">{{ session('success') }}</div>
     @endif
 
     @if (session('error'))
-        <div class="mb-4 bg-red-100 text-red-800 px-4 py-2 rounded">
-            ⚠️ {{ session('error') }}
-        </div>
+        <div class="alert alert-danger" role="alert">{{ session('error') }}</div>
     @endif
 
     {{-- 🧾 Tabla de invitados con DataTables responsive --}}
@@ -100,13 +97,13 @@
                                 <td class="text-center">{{ $guest->companions_count ?? 0 }}</td>
                                 <td class="text-center">
                                     <div class="d-flex justify-content-center gap-2 flex-wrap">
-                                        <a href="{{ route('guests.edit', $guest) }}" class="btn btn-sm btn-warning text-white">
+                                        <a href="{{ route('guests.edit', $guest) }}" class="btn btn-sm btn-warning" title="Editar" aria-label="Editar">
                                             <i class="bi bi-pencil"></i>
                                         </a>
                                         <form action="{{ route('guests.destroy', $guest) }}" method="POST" class="formEliminar d-inline">
                                             @csrf
                                             @method('DELETE')
-                                            <button type="button" 
+                                            <button type="button" title="Eliminar" aria-label="Eliminar"
                                                     class="btn btn-sm btn-danger btnEliminar" 
                                                     data-bs-toggle="modal" 
                                                     data-bs-target="#modalConfirmarEliminar"
@@ -125,9 +122,10 @@
         </div>
     </div>
     @else
-    <div class="bg-warning-subtle border border-warning text-warning-emphasis px-4 py-5 rounded-lg text-center shadow-sm mt-4">
-        <p class="fs-5 fw-bold">😅 No hay invitados registrados.</p>
-        <p>Puedes agregar uno manualmente o importar un archivo Excel.</p>
+    <div class="vacio">
+        <i class="bi bi-people"></i>
+        <p class="vacio__titulo">Todavía no hay invitados</p>
+        <p>Agrega el primero con «Nuevo invitado» o impórtalos todos desde un archivo de Excel.</p>
     </div>
     @endif
 
@@ -151,9 +149,9 @@
 <div class="modal fade" id="resultModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content p-4 text-center">
-      <h5 class="fw-bold">Importación completada ✅</h5>
+      <h5 class="fw-bold">Importación completada</h5>
       <p id="resultMessage" class="mb-0 mt-2"></p>
-      <button class="btn btn-success mt-3" data-bs-dismiss="modal">Aceptar</button>
+      <button class="btn btn-primary mt-3" data-bs-dismiss="modal">Aceptar</button>
     </div>
   </div>
 </div>
@@ -162,7 +160,7 @@
 <div class="modal fade" id="errorModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content p-4 text-center">
-      <h5 class="fw-bold text-danger">❌ Error al importar</h5>
+      <h5 class="fw-bold text-danger">No se pudo importar</h5>
       <p id="errorMessage" class="mb-0 mt-2 text-danger"></p>
       <button class="btn btn-secondary mt-3" data-bs-dismiss="modal">Cerrar</button>
     </div>
@@ -173,11 +171,9 @@
 <div class="modal fade" id="modalConfirmarEliminar" tabindex="-1" aria-labelledby="modalEliminarLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content border-0 shadow-lg">
-      <div class="modal-header bg-danger text-white">
-        <h5 class="modal-title" id="modalEliminarLabel">
-          <i class="bi bi-exclamation-triangle"></i> Confirmar eliminación
-        </h5>
-        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      <div class="modal-header">
+        <h5 class="modal-title" id="modalEliminarLabel">Eliminar invitado</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
       </div>
 
       <div class="modal-body text-center">
@@ -312,7 +308,7 @@ document.getElementById('formImportExcel').addEventListener('submit', function (
         clearInterval(interval);
         resultMessage.innerHTML = `
             <div class="alert alert-danger mt-3">
-                ❌ Error inesperado: ${error.message}
+                Error inesperado: ${error.message}
             </div>
         `;
     });

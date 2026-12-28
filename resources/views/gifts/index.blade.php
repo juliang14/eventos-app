@@ -5,13 +5,18 @@
     use Illuminate\Support\Str;
 @endphp
 
-<div class="container py-5">
-    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-        <h2 class="fw-bold text-dark mb-0 text-center flex-grow-1">🎁 Lista de Regalos</h2>
-        <a href="{{ route('gifts.create') }}" class="btn btn-success shadow-sm">
-            <i class="bi bi-plus-circle me-1"></i> Agregar Regalo
-        </a>
-    </div>
+<div class="pagina">
+    <header class="encabezado">
+        <div>
+            <h1 class="encabezado__titulo">Regalos</h1>
+            <p class="encabezado__texto">La lista que ven tus invitados al confirmar, para que cada uno aparte el suyo.</p>
+        </div>
+        <div class="encabezado__acciones">
+            <a href="{{ route('gifts.create') }}" class="btn btn-primary">
+                <i class="bi bi-plus-lg me-1"></i>Agregar regalo
+            </a>
+        </div>
+    </header>
 
     {{-- Mensaje de éxito --}}
     @if(session('success'))
@@ -94,14 +99,15 @@
                                 </td>
                                 <td class="text-center">
                                     <div class="d-flex justify-content-center gap-2 flex-wrap">
-                                        <a href="{{ route('gifts.edit', $gift) }}" class="btn btn-sm btn-warning text-white" title="Editar">
+                                        <a href="{{ route('gifts.edit', $gift) }}" class="btn btn-sm btn-warning" aria-label="Editar" title="Editar">
                                             <i class="bi bi-pencil-square"></i>
                                         </a>
-                                        <form action="{{ route('gifts.destroy', $gift) }}" method="POST" 
-                                              onsubmit="return confirm('¿Eliminar este regalo?')" class="d-inline">
+                                        <form action="{{ route('gifts.destroy', $gift) }}" method="POST" class="d-inline"
+                                              data-confirmar="¿Eliminar «{{ $gift->name }}»?"
+                                              data-detalle="Se quita de la lista de regalos. No se puede deshacer.">
                                             @csrf
                                             @method('DELETE')
-                                            <button type="submit" class="btn btn-sm btn-danger" title="Eliminar">
+                                            <button type="submit" class="btn btn-sm btn-danger" title="Eliminar" aria-label="Eliminar">
                                                 <i class="bi bi-trash3"></i>
                                             </button>
                                         </form>
@@ -156,11 +162,6 @@ $(document).ready(function() {
 
 {{-- CSS adicional para vista responsiva --}}
 <style>
-.dataTables_wrapper .dataTables_filter input {
-    border-radius: 8px;
-    border: 1px solid #ddd;
-    padding: 4px 8px;
-}
 .table thead th {
     white-space: nowrap;
 }
