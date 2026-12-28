@@ -245,7 +245,9 @@
                 <div class="description text-center">
                     Nos encantaría contar contigo en este día tan especial 🌟.  
                     Si deseas compartir un detalle, puedes ayudarnos con alguno de los regalos de la lista 🎁.  
-                    ¡No te sientas comprometido! Tu presencia es lo más importante 💙.
+                    ¡No te sientas comprometido! Tu presencia es lo más importante 💙.<br><br>
+
+                    📩 <b>Por favor, confirma tu asistencia al final de la página usando el botón de confirmación</b> 🙏💫
                 </div>
 
                 <form method="POST" action="{{ route('invitations.rsvp', $guest->invite_code) }}">
@@ -374,6 +376,37 @@
             document.getElementById('confirmationMessages').classList.add('d-none');
         });
     }
+</script>
+<script>
+    const INACTIVITY_LIMIT = 60000; // 1 minuto
+    let inactivityTimer;
+
+    function resetInactivityTimer() {
+        clearTimeout(inactivityTimer);
+        inactivityTimer = setTimeout(() => {
+            location.reload(); // 🔄 Recarga la página
+        }, INACTIVITY_LIMIT);
+    }
+
+    // Detectar actividad del usuario (clics, toques, scrolls, teclas)
+    const activityEvents = ['click', 'mousemove', 'keydown', 'scroll', 'touchstart', 'touchmove'];
+    activityEvents.forEach(event => {
+        window.addEventListener(event, resetInactivityTimer, { passive: true });
+    });
+
+    // Detectar cambio de visibilidad (cuando cambia de pestaña o minimiza)
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            // Si la pestaña se oculta, empieza el conteo
+            resetInactivityTimer();
+        } else {
+            // Si vuelve, reinicia el conteo
+            resetInactivityTimer();
+        }
+    });
+
+    // Iniciar temporizador al cargar
+    resetInactivityTimer();
 </script>
 
 </body>
