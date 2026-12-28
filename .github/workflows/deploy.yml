@@ -20,6 +20,15 @@ jobs:
       DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       DB_ROOT_PASSWORD: ${{ secrets.DB_ROOT_PASSWORD }}
       WHATSAPP_API_KEY: ${{ secrets.WHATSAPP_API_KEY }}
+      # Correo (opcional). Mientras MAIL_MAILER no sea "smtp", los correos no
+      # salen: solo quedan escritos en el registro del contenedor.
+      MAIL_MAILER: ${{ vars.MAIL_MAILER }}
+      MAIL_HOST: ${{ vars.MAIL_HOST }}
+      MAIL_PORT: ${{ vars.MAIL_PORT }}
+      MAIL_FROM_ADDRESS: ${{ vars.MAIL_FROM_ADDRESS }}
+      MAIL_FROM_NAME: ${{ vars.MAIL_FROM_NAME }}
+      MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+      MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -30,10 +39,27 @@ jobs:
             eval "valor=\${$nombre}"
             [ -n "$valor" ] || faltan="$faltan $nombre"
           done
+          if [ "${MAIL_MAILER:-log}" = "smtp" ]; then
+            for nombre in MAIL_HOST MAIL_FROM_ADDRESS MAIL_USERNAME MAIL_PASSWORD; do
+              eval "valor=\${$nombre}"
+              [ -n "$valor" ] || faltan="$faltan $nombre"
+            done
+          fi
           if [ -n "$faltan" ]; then
             echo "Faltan en el Environment produccion:$faltan" >&2
             exit 1
           fi
+          # Los datos del correo van tal cual al .env: sin espacios ni símbolos
+          # que ese archivo interprete (comillas, #, $ o barra invertida).
+          for nombre in MAIL_HOST MAIL_PORT MAIL_FROM_ADDRESS MAIL_USERNAME MAIL_PASSWORD; do
+            eval "valor=\${$nombre}"
+            case "$valor" in
+              *[[:space:]\'\"\#\$\\]*)
+                echo "$nombre tiene espacios o símbolos no admitidos (comillas, #, \$ o \\)." >&2
+                exit 1
+                ;;
+            esac
+          done
 
       - name: Crear la red del API de WhatsApp si no existe
         run: docker network inspect whatsapp_red >/dev/null 2>&1 || docker network create --internal whatsapp_red
@@ -43,7 +69,7 @@ jobs:
           umask 077
           # printf con %s: los valores no pasan por la expansión del shell.
           {
-            printf 'APP_NAME=Eventos\n'
+            printf 'APP_NAME=EventosApp\n'
             printf 'APP_ENV=production\n'
             printf 'APP_DEBUG=false\n'
             printf 'APP_KEY=%s\n' "$APP_KEY"
@@ -65,7 +91,17 @@ jobs:
             printf 'CACHE_STORE=database\n'
             printf 'QUEUE_CONNECTION=database\n'
             printf 'DB_QUEUE_RETRY_AFTER=300\n'
-            printf 'MAIL_MAILER=log\n'
+            if [ "${MAIL_MAILER:-log}" = "smtp" ]; then
+              printf 'MAIL_MAILER=smtp\n'
+              printf 'MAIL_HOST=%s\n' "$MAIL_HOST"
+              printf 'MAIL_PORT=%s\n' "${MAIL_PORT:-587}"
+              printf 'MAIL_USERNAME=%s\n' "$MAIL_USERNAME"
+              printf 'MAIL_PASSWORD=%s\n' "$MAIL_PASSWORD"
+              printf 'MAIL_FROM_ADDRESS=%s\n' "$MAIL_FROM_ADDRESS"
+            else
+              printf 'MAIL_MAILER=log\n'
+            fi
+            printf 'MAIL_FROM_NAME=%s\n' "${MAIL_FROM_NAME:-EventosApp}"
             printf 'WHATSAPP_URL=http://whatsapp:3000\n'
             printf 'WHATSAPP_API_KEY=%s\n' "$WHATSAPP_API_KEY"
             printf 'WHATSAPP_GAP_SECONDS=20\n'
