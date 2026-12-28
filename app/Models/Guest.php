@@ -14,6 +14,7 @@ class Guest extends Model
      */
     protected $fillable = [
         'event_id',
+        'host_id',
         'name',
         'email',
         'phone',
@@ -29,6 +30,12 @@ class Guest extends Model
     public function event()
     {
         return $this->belongsTo(Event::class, 'event_id');
+    }
+
+    /** El anfitrión que lo invita: por su WhatsApp sale la invitación. */
+    public function host()
+    {
+        return $this->belongsTo(Host::class, 'host_id');
     }
 
     public function rsvp()

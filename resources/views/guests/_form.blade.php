@@ -4,6 +4,9 @@
 --}}
 @php
     $acompanantes = $guest?->companions_names ? array_filter(array_map('trim', explode('|', $guest->companions_names))) : [];
+    // Anfitriones de cada evento, para llenar el selector según el evento elegido
+    $anfitrionesPorEvento = $events->mapWithKeys(fn ($e) => [$e->id => $e->hosts->map(fn ($h) => ['id' => $h->id, 'name' => $h->name])->values()]);
+    $anfitrionActual = old('host_id', $guest?->host_id);
 @endphp
 
 <div class="card">
@@ -41,12 +44,23 @@
 
         <div class="row g-3 mb-3">
             <div class="col-md-6">
+                <label for="host_id" class="form-label">Anfitrión que lo invita</label>
+                <select id="host_id" name="host_id" class="form-select @error('host_id') is-invalid @enderror"
+                        data-actual="{{ $anfitrionActual }}">
+                    <option value="">Elige primero el evento</option>
+                </select>
+                <p class="form-text mb-0" id="ayudaAnfitrion">Su invitación sale desde el WhatsApp de este anfitrión.</p>
+            </div>
+            <div class="col-md-6">
                 <label for="phone" class="form-label">Celular con WhatsApp</label>
                 <input type="tel" id="phone" name="phone" inputmode="tel"
                        class="form-control @error('phone') is-invalid @enderror"
                        value="{{ old('phone', $guest?->phone) }}" placeholder="300 123 4567">
                 <p class="form-text mb-0">A los números colombianos de 10 dígitos se les agrega el 57.</p>
             </div>
+        </div>
+
+        <div class="row g-3 mb-3">
             <div class="col-md-6">
                 <label for="email" class="form-label">Correo (opcional)</label>
                 <input type="email" id="email" name="email"
@@ -106,6 +120,40 @@
     }
 
     document.getElementById('addCompanionBtn').addEventListener('click', nuevaFila);
+
+    // El selector de anfitrión muestra los del evento elegido
+    const anfitriones = @json($anfitrionesPorEvento);
+    const evento = document.getElementById('event_id');
+    const anfitrion = document.getElementById('host_id');
+    const ayuda = document.getElementById('ayudaAnfitrion');
+
+    function llenarAnfitriones(preferido) {
+        const delEvento = anfitriones[evento.value] || [];
+        anfitrion.replaceChildren();
+
+        const vacia = document.createElement('option');
+        vacia.value = '';
+        vacia.textContent = !evento.value ? 'Elige primero el evento'
+            : delEvento.length === 0 ? 'Este evento no tiene anfitriones' : 'Sin anfitrión';
+        anfitrion.append(vacia);
+
+        delEvento.forEach((a) => {
+            const opcion = document.createElement('option');
+            opcion.value = a.id;
+            opcion.textContent = a.name;
+            anfitrion.append(opcion);
+        });
+
+        // Se respeta el que tenía; si el evento tiene uno solo, queda ese
+        const elegido = delEvento.find((a) => String(a.id) === String(preferido)) || (delEvento.length === 1 ? delEvento[0] : null);
+        anfitrion.value = elegido ? elegido.id : '';
+        ayuda.textContent = evento.value && delEvento.length === 0
+            ? 'Escribe los anfitriones en el evento para poder enviarle la invitación por WhatsApp.'
+            : 'Su invitación sale desde el WhatsApp de este anfitrión.';
+    }
+
+    evento.addEventListener('change', () => llenarAnfitriones(null));
+    llenarAnfitriones(anfitrion.dataset.actual);
 
     // Quitar un acompañante (sirve para las filas que ya venían y para las nuevas)
     lista.addEventListener('click', (evento) => {

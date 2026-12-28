@@ -52,6 +52,42 @@
     </div>
 
 
+    {{-- Dejar a nombre de un anfitrión a los invitados que todavía no tienen --}}
+    @php
+        $sinAnfitrion = $guests->whereNull('host_id')->count();
+        $eventosConAnfitriones = $events->filter(fn ($e) => $e->hosts->isNotEmpty());
+    @endphp
+    @if ($sinAnfitrion > 0 && $eventosConAnfitriones->isNotEmpty())
+        <div class="card mb-4">
+            <div class="card-body">
+                <form action="{{ route('guests.assignUnassigned') }}" method="POST" class="row g-3 align-items-end">
+                    @csrf
+                    <div class="col-md-8">
+                        <label for="asignarAnfitrion" class="form-label">
+                            {{ $sinAnfitrion }} {{ $sinAnfitrion === 1 ? 'invitado no tiene' : 'invitados no tienen' }} anfitrión. Dejarlos a nombre de:
+                        </label>
+                        <select name="host_id" id="asignarAnfitrion" class="form-select" required>
+                            <option value="">-- Elige un anfitrión --</option>
+                            @foreach ($eventosConAnfitriones as $event)
+                                <optgroup label="{{ $event->title }}">
+                                    @foreach ($event->hosts as $host)
+                                        <option value="{{ $host->id }}">{{ $host->name }}</option>
+                                    @endforeach
+                                </optgroup>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <button type="submit" class="btn btn-outline-primary w-100">Asignar a los que no tienen</button>
+                    </div>
+                </form>
+                <p class="form-text mb-0 mt-2">
+                    Solo cambia a los invitados de ese evento que están sin anfitrión. Para repartirlos entre varios, usa el selector de cada fila.
+                </p>
+            </div>
+        </div>
+    @endif
+
     {{-- ✅ Mensajes de estado --}}
     @if (session('success'))
         <div class="alert alert-success" role="alert">{{ session('success') }}</div>
@@ -74,6 +110,7 @@
                             <th>Correo</th>
                             <th>Teléfono</th>
                             <th>Evento</th>
+                            <th>Anfitrión</th>
                             <th>Acompañantes</th>
                             <th class="text-center"># Acompañantes</th>
                             <th class="text-center">Acciones</th>
@@ -87,6 +124,20 @@
                                 <td>{{ $guest->email ?? '—' }}</td>
                                 <td>{{ $guest->phone ?? '—' }}</td>
                                 <td>{{ $guest->event->title ?? 'Sin evento' }}</td>
+                                <td data-order="{{ $guest->host->name ?? '' }}" data-search="{{ $guest->host->name ?? 'sin anfitrión' }}">
+                                    @if($guest->event && $guest->event->hosts->isNotEmpty())
+                                        <select class="form-select form-select-sm tabla-anfitrion js-anfitrion {{ $guest->host_id ? '' : 'sin-anfitrion' }}"
+                                                data-url="{{ route('guests.assignHost', $guest) }}" data-anterior="{{ $guest->host_id }}"
+                                                aria-label="Anfitrión de {{ $guest->name }}">
+                                            <option value="">Sin anfitrión</option>
+                                            @foreach($guest->event->hosts as $host)
+                                                <option value="{{ $host->id }}" @selected($guest->host_id === $host->id)>{{ $host->name }}</option>
+                                            @endforeach
+                                        </select>
+                                    @else
+                                        <a href="{{ $guest->event ? route('events.edit', $guest->event_id).'#anfitriones' : '#' }}" class="small">Agregar anfitriones al evento</a>
+                                    @endif
+                                </td>
                                 <td>
                                     @if($guest->companions_names)
                                         {{ str_replace('|', ', ', $guest->companions_names) }}
@@ -199,6 +250,36 @@
 {{-- 🔹 Script DataTables Responsive --}}
 @push('scripts')
 <script>
+// Cambiar el anfitrión de un invitado desde la tabla (se guarda al elegir).
+// Va delegado en el documento porque la tabla cambia sus filas al paginar.
+document.addEventListener('change', async (evento) => {
+    const selector = evento.target.closest('.js-anfitrion');
+    if (!selector) return;
+
+    const aviso = (icono, titulo) => Swal.fire({ toast: true, position: 'top-end', icon: icono, title: titulo, showConfirmButton: false, timer: 2200 });
+
+    try {
+        const respuesta = await fetch(selector.dataset.url, {
+            method: 'PATCH',
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+            },
+            body: JSON.stringify({ host_id: selector.value || null }),
+        });
+        const datos = await respuesta.json();
+        if (!respuesta.ok || !datos.success) throw new Error(datos.message || 'No se pudo guardar.');
+
+        selector.dataset.anterior = selector.value;
+        selector.classList.toggle('sin-anfitrion', selector.value === '');
+        aviso('success', datos.host ? `Queda a nombre de ${datos.host}` : 'Quedó sin anfitrión');
+    } catch (error) {
+        selector.value = selector.dataset.anterior || '';
+        aviso('error', error.message);
+    }
+});
+
 $(document).ready(function() {
     $('#tablaInvitados').DataTable({
         responsive: true,
@@ -290,6 +371,7 @@ document.getElementById('formImportExcel').addEventListener('submit', function (
                     Total procesados: ${data.total}<br>
                     Insertados: ${data.insertados}<br>
                     Con error: ${data.errores}
+                    ${data.sin_anfitrion ? `<br>Sin anfitrión: ${data.sin_anfitrion} (asígnalo en la lista)` : ''}
                 </div>
             `;
         } else {

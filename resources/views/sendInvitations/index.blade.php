@@ -7,15 +7,9 @@
     <header class="encabezado">
         <div>
             <h1 class="encabezado__titulo">Enviar invitaciones</h1>
-            <p class="encabezado__texto">Elige un evento para ver a quién le llegó la invitación y enviar las que faltan.</p>
+            <p class="encabezado__texto">Cada invitación sale desde el WhatsApp del anfitrión que invita. Elige un evento para ver cómo va y enviar las que faltan.</p>
         </div>
     </header>
-
-    {{-- Sin WhatsApp conectado se puede consultar y enviar por correo, pero no por WhatsApp --}}
-    <div class="alert alert-warning d-none flex-wrap align-items-center justify-content-between gap-2" id="avisoWhatsapp" role="status">
-        <span><i class="bi bi-whatsapp me-1"></i>WhatsApp no está conectado. Conéctalo para enviar las invitaciones por ese canal.</span>
-        <button type="button" class="btn btn-primary btn-sm" id="avisoWhatsappBoton">Conectar WhatsApp</button>
-    </div>
 
     {{-- Evento --}}
     <div class="card mb-3">
@@ -26,7 +20,7 @@
                     <select id="event_id" class="form-select">
                         <option value="">Selecciona un evento</option>
                         @foreach ($events as $event)
-                            <option value="{{ $event->id }}">
+                            <option value="{{ $event->id }}" data-editar="{{ route('events.edit', $event->id) }}#anfitriones">
                                 {{ $event->title }} ({{ $event->event_date->format('d/m/Y') }})
                             </option>
                         @endforeach
@@ -38,6 +32,15 @@
                     </button>
                 </div>
             </div>
+        </div>
+    </div>
+
+    {{-- Anfitriones del evento y el WhatsApp de cada uno --}}
+    <div class="card mb-3" id="tarjetaAnfitriones" hidden>
+        <div class="card-body">
+            <h2 class="seccion__titulo mt-0">Desde qué WhatsApp sale cada invitación</h2>
+            <ul class="anfitriones-envio" id="anfitrionesEnvio"></ul>
+            <p class="form-text mb-0 mt-3" id="notaAnfitriones"></p>
         </div>
     </div>
 
@@ -53,6 +56,7 @@
                             <th>Invitado</th>
                             <th>Invitación</th>
                             <th>Asistencia</th>
+                            <th>Anfitrión</th>
                             <th>Celular</th>
                             <th>Correo</th>
                             <th>Canal</th>
@@ -74,6 +78,12 @@
                             <option value="whatsapp">WhatsApp</option>
                             <option value="email">Correo</option>
                             <option value="both">WhatsApp y correo</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="hostSelect" class="form-label">Invitados de</label>
+                        <select name="host_id" id="hostSelect" class="form-select">
+                            <option value="">Todos los anfitriones</option>
                         </select>
                     </div>
                     <div>
@@ -103,7 +113,10 @@
                     </button>
                 </form>
             </div>
-            <p class="form-text mb-0 mt-2">«Enviar a quienes faltan» solo incluye a quienes aparecen como <b>Sin enviar</b>; nadie recibe la invitación dos veces.</p>
+            <p class="form-text mb-0 mt-2">
+                «Enviar a quienes faltan» solo incluye a quienes aparecen como <b>Sin enviar</b>; nadie recibe la invitación dos veces.
+                Si el WhatsApp de un anfitrión no está conectado, sus invitaciones se quedan sin enviar: nunca salen desde otro número.
+            </p>
         </div>
     </div>
 
@@ -122,6 +135,7 @@
         send: "{{ route('sendInvitations.store') }}",
         sendWhatsApp: "{{ route('send.whatsapp') }}",
         media: "{{ route('whatsapp.media') }}",
+        lineas: "{{ route('whatsapp.lines') }}",
     };
     const jsonHeaders = { 'Accept': 'application/json' };
 
@@ -132,7 +146,14 @@
     const sinEvento = document.getElementById('sinEvento');
     const resumen = document.getElementById('resumen');
     const reenviar = document.getElementById('resendFailedForm');
-    const aviso = document.getElementById('avisoWhatsapp');
+    const tarjetaAnfitriones = document.getElementById('tarjetaAnfitriones');
+    const listaAnfitriones = document.getElementById('anfitrionesEnvio');
+    const notaAnfitriones = document.getElementById('notaAnfitriones');
+    const filtroAnfitrion = document.getElementById('hostSelect');
+
+    let lineas = [];        // anfitriones del evento elegido, con el estado de su WhatsApp
+    let invitados = [];
+    let servicio = { available: true, message: null };
 
     const textos = {
         canal: { whatsapp: 'WhatsApp', email: 'Correo', both: 'WhatsApp y correo' },
@@ -146,6 +167,16 @@
             confirmed: ['Confirmó', 'bg-success'],
             declined: ['No asiste', 'bg-danger'],
             pending: ['Sin respuesta', 'bg-secondary'],
+        },
+        linea: {
+            listo: 'WhatsApp conectado',
+            vinculando: 'Vinculando…',
+            qr: 'Esperando que escaneen el código',
+            iniciando: 'Abriendo…',
+            reiniciando: 'Reiniciando…',
+            desconectado: 'Reconectando…',
+            apagado: 'WhatsApp sin conectar',
+            error: 'No se pudo consultar',
         },
     };
 
@@ -166,22 +197,106 @@
         return `<span class="badge ${clase}">${texto}</span>`;
     }
 
+    const numeroLegible = (n) => (n ? '+' + n.replace(/^(\d{2})(\d{3})(\d{3})(\d+)$/, '$1 $2 $3 $4') : '');
+
+    /* === ANFITRIONES DEL EVENTO Y SU WHATSAPP === */
+    function pintarAnfitriones() {
+        const eventId = selector.value;
+        tarjetaAnfitriones.hidden = !eventId;
+        if (!eventId) return;
+
+        listaAnfitriones.replaceChildren();
+        const editar = selector.selectedOptions[0]?.dataset.editar || '#';
+
+        if (!servicio.available) {
+            notaAnfitriones.textContent = servicio.message || 'No se pudo consultar el servicio de WhatsApp.';
+        } else if (lineas.length === 0) {
+            notaAnfitriones.innerHTML = `Este evento todavía no tiene anfitriones, así que no se puede enviar por WhatsApp. <a href="${editar}">Escribe quiénes invitan</a> y deja a cada invitado a nombre de uno.`;
+        } else {
+            const sinNadie = invitados.filter((i) => !i.host_id).length;
+            notaAnfitriones.innerHTML = sinNadie > 0
+                ? `<b>${sinNadie} ${sinNadie === 1 ? 'invitado no tiene' : 'invitados no tienen'} anfitrión</b> y no ${sinNadie === 1 ? 'recibirá' : 'recibirán'} la invitación por WhatsApp. Asígnalo en <a href="{{ route('guests.index') }}">Invitados</a>.`
+                : 'Todos los invitados tienen anfitrión.';
+        }
+
+        lineas.forEach((linea) => {
+            const suyos = invitados.filter((i) => i.host_id === linea.host_id).length;
+            const li = document.createElement('li');
+
+            const quien = document.createElement('div');
+            quien.className = 'anfitriones-envio__quien';
+            const nombre = document.createElement('strong');
+            nombre.textContent = linea.name;
+            const cuantos = document.createElement('span');
+            cuantos.textContent = `${suyos} ${suyos === 1 ? 'invitado' : 'invitados'}`;
+            quien.append(nombre, cuantos);
+
+            const estado = document.createElement('div');
+            estado.className = 'anfitriones-envio__estado';
+            const chip = document.createElement('span');
+            chip.className = 'conexion';
+            chip.dataset.estado = linea.state;
+            chip.textContent = linea.connected && linea.number
+                ? `Conectado · ${numeroLegible(linea.number)}`
+                : (textos.linea[linea.state] || 'WhatsApp sin conectar');
+            estado.append(chip);
+
+            if (!linea.connected && linea.state !== 'error') {
+                const boton = document.createElement('button');
+                boton.type = 'button';
+                boton.className = 'btn btn-primary btn-sm';
+                boton.textContent = linea.state === 'apagado' ? 'Conectar WhatsApp' : 'Ver';
+                boton.addEventListener('click', () => window.EventosWhatsApp.abrirLinea(linea.host_id, linea.name));
+                estado.append(boton);
+            }
+
+            li.append(quien, estado);
+            listaAnfitriones.append(li);
+        });
+
+        // Filtro "Invitados de"
+        const elegido = filtroAnfitrion.value;
+        filtroAnfitrion.replaceChildren(new Option('Todos los anfitriones', ''));
+        lineas.forEach((linea) => filtroAnfitrion.append(new Option(linea.name, linea.host_id)));
+        filtroAnfitrion.value = lineas.some((l) => String(l.host_id) === elegido) ? elegido : '';
+    }
+
+    async function cargarLineas() {
+        const eventId = selector.value;
+        if (!eventId) return;
+        try {
+            const res = await fetch(`${urls.lineas}?event=${encodeURIComponent(eventId)}`, { headers: jsonHeaders });
+            const datos = await res.json();
+            if (selector.value !== eventId) return;
+            lineas = datos.lines || [];
+            servicio = { available: datos.available !== false, message: datos.message };
+        } catch (error) {
+            lineas = [];
+            servicio = { available: false, message: 'No se pudo consultar el servicio de WhatsApp.' };
+        }
+        pintarAnfitriones();
+    }
+
+    // Cuando cambia el WhatsApp de alguien (se conectó, se desconectó), se refresca el panel
+    document.addEventListener('whatsapp:lineas', () => { if (selector.value) cargarLineas(); });
+
     /* === CONSULTAR INVITACIONES === */
     async function cargar() {
         const eventId = selector.value;
         actualizar.disabled = !eventId;
         seccion.hidden = !eventId;
         sinEvento.hidden = !!eventId;
+        tarjetaAnfitriones.hidden = !eventId;
         if (!eventId) return;
 
         document.getElementById('form_event_id').value = eventId;
         document.getElementById('form_event_id_failed').value = eventId;
-        lista.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">Cargando…</td></tr>';
+        lista.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">Cargando…</td></tr>';
 
         try {
             const res = await fetch(urls.guests.replace('__ID__', eventId), { headers: jsonHeaders });
             if (!res.ok) throw new Error('El servidor respondió ' + res.status);
-            const invitados = await res.json();
+            invitados = await res.json();
 
             const cuenta = { sent: 0, pending: 0, failed: 0, ninguna: 0 };
             lista.innerHTML = invitados.map((inv) => {
@@ -195,12 +310,13 @@
                         <td class="fw-semibold">${esc(inv.guest_name)}</td>
                         <td>${etiqueta(textos.invitacion[estado] ?? textos.invitacion.ninguna)}${motivo}</td>
                         <td>${etiqueta(textos.asistencia[inv.rsvp] ?? textos.asistencia.pending)}</td>
+                        <td>${inv.host ? esc(inv.host) : '<span class="badge bg-warning">Sin anfitrión</span>'}</td>
                         <td>${esc(inv.phone) || '—'}</td>
                         <td>${esc(inv.email) || '—'}</td>
                         <td>${textos.canal[inv.invitation?.channel] ?? '—'}</td>
                         <td class="text-muted text-nowrap">${esc(inv.invitation?.updated_at) || '—'}</td>
                     </tr>`;
-            }).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">Este evento todavía no tiene invitados.</td></tr>';
+            }).join('') || '<tr><td colspan="8" class="text-center text-muted py-4">Este evento todavía no tiene invitados.</td></tr>';
 
             resumen.innerHTML = [
                 [`${cuenta.sent} enviadas`, 'bg-success'],
@@ -211,32 +327,45 @@
 
             mostrar(reenviar, cuenta.failed > 0);
         } catch (error) {
-            lista.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4">No se pudieron cargar las invitaciones. ${esc(error.message)}</td></tr>`;
+            invitados = [];
+            lista.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-4">No se pudieron cargar las invitaciones. ${esc(error.message)}</td></tr>`;
         }
+
+        await cargarLineas();
     }
 
     selector.addEventListener('change', cargar);
     actualizar.addEventListener('click', cargar);
 
-    /* === WHATSAPP: la conexión se maneja desde la barra superior === */
-    document.addEventListener('whatsapp:estado', (evento) => {
-        mostrar(aviso, !['conectado', 'consultando'].includes(evento.detail.estado));
-    });
-    document.getElementById('avisoWhatsappBoton').addEventListener('click', () => window.EventosWhatsApp.abrir());
+    // Antes de enviar por WhatsApp: tiene que haber al menos un anfitrión conectado
+    // (entre los elegidos). Devuelve true, y avisa, si no se puede enviar.
+    function faltaWhatsApp(channel, hostId) {
+        if (channel === 'email') return false;
 
-    // Devuelve true (y avisa) si el envío necesita WhatsApp y no está conectado
-    function faltaWhatsApp(channel) {
-        if (channel === 'email' || window.EventosWhatsApp.estado() === 'conectado') return false;
+        const elegidas = hostId ? lineas.filter((l) => String(l.host_id) === String(hostId)) : lineas;
+        if (elegidas.some((l) => l.connected)) return false;
 
+        const sinAnfitriones = lineas.length === 0;
         Swal.fire({
             icon: 'info',
-            title: 'Conecta WhatsApp primero',
-            text: 'Para enviar por WhatsApp necesitas vincular un número.',
+            title: sinAnfitriones ? 'Faltan los anfitriones' : 'Conecta el WhatsApp del anfitrión',
+            text: sinAnfitriones
+                ? 'Escribe en el evento quiénes invitan y deja a cada invitado a nombre de uno.'
+                : (elegidas.length === 1
+                    ? `El WhatsApp de ${elegidas[0].name} no está conectado.`
+                    : 'Ningún anfitrión de este evento tiene su WhatsApp conectado.'),
             showCancelButton: true,
-            confirmButtonText: 'Conectar WhatsApp',
+            confirmButtonText: sinAnfitriones ? 'Editar el evento' : 'Conectar WhatsApp',
             cancelButtonText: 'Cancelar',
         }).then((respuesta) => {
-            if (respuesta.isConfirmed) window.EventosWhatsApp.abrir();
+            if (!respuesta.isConfirmed) return;
+            if (sinAnfitriones) {
+                window.location.href = selector.selectedOptions[0]?.dataset.editar || '#';
+            } else if (elegidas.length === 1) {
+                window.EventosWhatsApp.abrirLinea(elegidas[0].host_id, elegidas[0].name);
+            } else {
+                window.EventosWhatsApp.abrir();
+            }
         });
         return true;
     }
@@ -246,12 +375,13 @@
         let html = '';
         if (data.queued) {
             html += `<p><b>En cola de WhatsApp:</b> ${data.queued}</p>
-                     <p class="small text-muted">Salen una por una, con pausa entre mensajes. Pulsa <b>Actualizar</b> para ver el avance.</p>`;
+                     <p class="small text-muted">Salen una por una desde el número de cada anfitrión, con pausa entre mensajes. Pulsa <b>Actualizar</b> para ver el avance.</p>`;
         }
         if (data.sent || data.failed) {
             html += `<p><b>Enviadas por correo:</b> ${data.sent}</p>
                      <p><b>Fallidas:</b> ${data.failed}</p>`;
         }
+        if (data.warning) html += `<p class="text-danger">${esc(data.warning)}</p>`;
         return html || `<p>${esc(data.message) || 'No había nada por enviar.'}</p>`;
     }
 
@@ -267,9 +397,9 @@
             const data = await res.json();
 
             if (data.success) {
-                Swal.fire({ icon: 'success', title: 'Listo', html: resumenEnvio(data) }).then(cargar);
+                Swal.fire({ icon: data.warning ? 'warning' : 'success', title: data.warning ? 'Enviado en parte' : 'Listo', html: resumenEnvio(data) }).then(cargar);
             } else {
-                Swal.fire('No se pudo enviar', data.message || 'Hubo un problema en el envío.', 'error');
+                Swal.fire('No se pudo enviar', data.message || 'Hubo un problema en el envío.', 'error').then(cargar);
             }
         } catch (error) {
             Swal.fire('No se pudo enviar', 'No se pudo contactar con el servidor. ' + error.message, 'error');
@@ -281,7 +411,7 @@
         evento.preventDefault();
         const formData = new FormData(evento.target);
         const channel = formData.get('channel');
-        if (faltaWhatsApp(channel)) return;
+        if (faltaWhatsApp(channel, formData.get('host_id'))) return;
 
         enviar(channel === 'whatsapp' ? urls.sendWhatsApp : urls.send, formData, 'Enviando invitaciones…');
     });
@@ -291,12 +421,12 @@
         evento.preventDefault();
         const formData = new FormData(evento.target);
         formData.set('media', document.getElementById('mediaSelect').value);
-        if (faltaWhatsApp(formData.get('channel'))) return;
+        if (faltaWhatsApp(formData.get('channel'), null)) return;
 
         enviar(urls.send, formData, 'Reenviando las que fallaron…');
     });
 
-    /* Llena la lista de adjuntos con los archivos de la carpeta de medios del API */
+    /* === ADJUNTOS DISPONIBLES EN EL SERVICIO === */
     (async function () {
         const select = document.getElementById('mediaSelect');
         try {

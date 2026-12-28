@@ -18,7 +18,14 @@
         ['HORA', 'bi-clock', 'Hora', 'La hora de inicio'],
         ['LUGAR', 'bi-geo-alt', 'Lugar', 'El lugar del evento'],
         ['URL', 'bi-link-45deg', 'Enlace', 'El enlace personal para confirmar'],
+        ['ANFITRION', 'bi-person-heart', 'Anfitrión', 'El anfitrión que invita a ese invitado'],
+        ['ANFITRIONES', 'bi-people', 'Anfitriones', 'Todos los anfitriones del evento'],
     ];
+    // Anfitriones: lo que venía escrito (si hubo un error) o los guardados; al crear, una fila vacía
+    $anfitriones = old('hosts', $event?->hosts?->map(fn ($h) => ['id' => $h->id, 'name' => $h->name])->all() ?? []);
+    if (count($anfitriones) === 0) {
+        $anfitriones = [['id' => null, 'name' => '']];
+    }
 @endphp
 
 <div class="row g-4">
@@ -56,6 +63,38 @@
                                value="{{ old('location', $event?->location) }}" placeholder="Salón comunal, Bogotá">
                     </div>
                 </div>
+
+                {{-- Quiénes invitan: desde el WhatsApp de cada uno salen sus invitaciones --}}
+                <fieldset class="mb-4" id="anfitriones">
+                    <legend class="form-label">Anfitriones</legend>
+                    <div id="listaAnfitriones">
+                        @foreach ($anfitriones as $i => $anfitrion)
+                            <div class="anfitrion">
+                                <input type="hidden" name="hosts[{{ $i }}][id]" value="{{ $anfitrion['id'] ?? '' }}">
+                                <input type="text" name="hosts[{{ $i }}][name]" maxlength="120"
+                                       class="form-control @error('hosts') is-invalid @enderror"
+                                       value="{{ $anfitrion['name'] ?? '' }}" placeholder="Nombre de quien invita" aria-label="Nombre del anfitrión">
+                                @if (! empty($anfitrion['id']))
+                                    <span class="conexion" data-anfitrion="{{ $anfitrion['id'] }}" data-estado="consultando">WhatsApp…</span>
+                                    <button type="button" class="btn btn-secondary btn-sm" data-conectar="{{ $anfitrion['id'] }}" data-nombre="{{ $anfitrion['name'] }}">
+                                        <i class="bi bi-whatsapp me-1"></i>Conectar
+                                    </button>
+                                @endif
+                                <button type="button" class="btn btn-danger btn-sm quitarAnfitrion" aria-label="Quitar anfitrión">
+                                    <i class="bi bi-x-lg"></i>
+                                </button>
+                            </div>
+                        @endforeach
+                    </div>
+                    <button type="button" id="agregarAnfitrion" class="btn btn-secondary btn-sm">
+                        <i class="bi bi-plus-lg me-1"></i>Agregar anfitrión
+                    </button>
+                    <p class="form-text mb-0 mt-2">
+                        Son quienes organizan e invitan. Cada invitado queda a nombre de un anfitrión y recibe la invitación
+                        desde el WhatsApp de ese anfitrión.
+                        @if ($event === null) Después de crear el evento podrás conectar el WhatsApp de cada uno. @endif
+                    </p>
+                </fieldset>
 
                 {{-- Qué pueden regalar los invitados --}}
                 <fieldset class="mb-4" id="regalos">
@@ -163,7 +202,79 @@
         hora: etiqueta('HORA'),
         lugar: etiqueta('LUGAR'),
         enlace: etiqueta('URL'),
+        anfitrion: etiqueta('ANFITRION'),
+        anfitriones: etiqueta('ANFITRIONES'),
     };
+
+    /* ---------- Anfitriones ---------- */
+
+    const listaAnfitriones = document.getElementById('listaAnfitriones');
+    let filasDeAnfitrion = listaAnfitriones.querySelectorAll('.anfitrion').length;
+
+    const nombresDeAnfitriones = () => Array.from(listaAnfitriones.querySelectorAll('input[type=text]'))
+        .map((campo) => campo.value.trim())
+        .filter((nombre) => nombre !== '');
+
+    // "Carolay", "Carolay y Julián", "Ana, Luis y Marta"
+    const enFrase = (nombres) => (nombres.length > 1
+        ? nombres.slice(0, -1).join(', ') + ' y ' + nombres[nombres.length - 1]
+        : (nombres[0] || ''));
+
+    document.getElementById('agregarAnfitrion').addEventListener('click', () => {
+        const fila = document.createElement('div');
+        fila.className = 'anfitrion';
+        fila.innerHTML = `
+            <input type="hidden" name="hosts[${filasDeAnfitrion}][id]" value="">
+            <input type="text" name="hosts[${filasDeAnfitrion}][name]" maxlength="120" class="form-control"
+                   placeholder="Nombre de quien invita" aria-label="Nombre del anfitrión">
+            <button type="button" class="btn btn-danger btn-sm quitarAnfitrion" aria-label="Quitar anfitrión">
+                <i class="bi bi-x-lg"></i>
+            </button>`;
+        filasDeAnfitrion += 1;
+        listaAnfitriones.append(fila);
+        fila.querySelector('input[type=text]').focus();
+    });
+
+    listaAnfitriones.addEventListener('click', async (evento) => {
+        const quitar = evento.target.closest('.quitarAnfitrion');
+        if (quitar) {
+            const fila = quitar.closest('.anfitrion');
+            // Quitar a alguien que ya estaba guardado deja a sus invitados sin anfitrión: se avisa
+            if (fila.querySelector('input[type=hidden]').value !== '') {
+                const respuesta = await Swal.fire({
+                    title: '¿Quitar a este anfitrión?',
+                    text: 'Al guardar, sus invitados quedarán sin anfitrión y habrá que asignarles otro. También se desconecta su WhatsApp.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: 'Sí, quitar',
+                    cancelButtonText: 'Cancelar',
+                });
+                if (!respuesta.isConfirmed) return;
+            }
+            fila.remove();
+            pintar();
+            return;
+        }
+
+        const conectar = evento.target.closest('[data-conectar]');
+        if (conectar) window.EventosWhatsApp.abrirLinea(Number(conectar.dataset.conectar), conectar.dataset.nombre);
+    });
+    listaAnfitriones.addEventListener('input', () => pintar());
+
+    // Estado del WhatsApp de los anfitriones ya guardados
+    document.addEventListener('whatsapp:lineas', (evento) => {
+        const lineas = new Map((evento.detail.lines || []).map((l) => [String(l.host_id), l]));
+        listaAnfitriones.querySelectorAll('.conexion').forEach((chip) => {
+            const linea = lineas.get(chip.dataset.anfitrion);
+            const estado = linea ? linea.state : (evento.detail.available === false ? 'error' : 'apagado');
+            chip.dataset.estado = estado;
+            chip.textContent = estado === 'listo' ? 'WhatsApp conectado'
+                : estado === 'apagado' ? 'WhatsApp sin conectar'
+                : estado === 'error' ? 'WhatsApp no disponible' : 'Vinculando…';
+            const boton = listaAnfitriones.querySelector(`[data-conectar="${chip.dataset.anfitrion}"]`);
+            if (boton) boton.hidden = estado === 'listo';
+        });
+    });
 
     /* ---------- Fecha y hora como las escribe la app al enviar ---------- */
 
@@ -237,7 +348,9 @@
             .replaceAll(E.fecha, cuando ? cuando.fecha : '(la fecha)')
             .replaceAll(E.hora, cuando ? cuando.hora : '(la hora)')
             .replaceAll(E.lugar, lugar.value.trim() || '(el lugar)')
-            .replaceAll(E.enlace, ejemplo.enlace);
+            .replaceAll(E.enlace, ejemplo.enlace)
+            .replaceAll(E.anfitriones, enFrase(nombresDeAnfitriones()) || '(los anfitriones)')
+            .replaceAll(E.anfitrion, nombresDeAnfitriones()[0] || '(el anfitrión)');
 
         burbuja.hidden = false;
         burbuja.innerHTML = comoWhatsApp(texto);
@@ -360,9 +473,9 @@
         const [f1, f2] = tipo.frases;
 
         return [
-            `Hola ${E.nombres} ${e1}\n\n${f1}\nEsta es la invitación a *${E.evento}*.\n\n📅 ${E.fecha}\n⏰ ${E.hora}\n📍 ${E.lugar}\n\nPara confirmar asistencia:\n${E.enlace}`,
-            `¡Hola ${E.nombres}! ${e2}\n\n${f2}\n*${E.evento}* será el ${E.fecha}, ${E.hora}, en ${E.lugar}.\n\nConfirmación de asistencia aquí 👇\n${E.enlace}`,
-            `Hola ${E.nombres} ${e1} Hay invitación a *${E.evento}*: ${E.fecha}, ${E.hora}, en ${E.lugar}.\nPara confirmar: ${E.enlace}`,
+            `Hola ${E.nombres} ${e1}\n\n${f1}\nEsta es la invitación a *${E.evento}*.\n\n📅 ${E.fecha}\n⏰ ${E.hora}\n📍 ${E.lugar}\n\nPara confirmar asistencia:\n${E.enlace}\n\nCon cariño,\n${E.anfitriones}`,
+            `¡Hola ${E.nombres}! ${e2}\n\n${f2}\n*${E.evento}* será el ${E.fecha}, ${E.hora}, en ${E.lugar}.\n\nConfirmación de asistencia aquí 👇\n${E.enlace}\n\nUn abrazo,\n${E.anfitriones}`,
+            `Hola ${E.nombres} ${e1} Hay invitación a *${E.evento}*: ${E.fecha}, ${E.hora}, en ${E.lugar}.\nPara confirmar: ${E.enlace}\n— ${E.anfitriones}`,
         ];
     }
 

@@ -39,7 +39,7 @@ class SendInvitationController extends Controller
 
         // Traer invitados del evento con su rsvp y el registro de envío (si existe)
         $guests = Guest::where('event_id', $event->id)
-            ->with(['rsvp'])
+            ->with(['rsvp', 'host'])
             ->get()
             ->map(function ($g) use ($event) {
                 // buscar un SendInvitation existente (si existe)
@@ -50,6 +50,8 @@ class SendInvitationController extends Controller
                 return [
                     'guest_id' => $g->id,
                     'guest_name' => $g->name,
+                    'host_id' => $g->host_id,
+                    'host' => $g->host?->name,
                     'email' => $g->email,
                     'phone' => $g->phone,
                     'invite_code' => $g->invite_code,
@@ -89,6 +91,7 @@ class SendInvitationController extends Controller
             'guest_ids' => 'sometimes|array',
             'guest_ids.*' => 'integer|exists:ev_guests,id',
             'resend_failed' => 'sometimes|boolean',
+            'host_id' => 'nullable|integer',
             'media' => self::MEDIA_RULES,
         ]);
 
@@ -97,12 +100,20 @@ class SendInvitationController extends Controller
         $porCorreo = in_array($channel, ['email', 'both'], true);
         $porWhatsApp = in_array($channel, ['whatsapp', 'both'], true);
 
-        // Sin WhatsApp conectado no se encola nada: todos los envíos fallarían
-        if ($porWhatsApp && ($respuesta = $this->whatsappDesconectado())) {
-            return $respuesta;
+        // Cada invitación sale por el WhatsApp de su anfitrión: primero se mira cuáles están conectados
+        $conectados = [];
+        if ($porWhatsApp) {
+            $conectados = $this->numerosConectados();
+            if ($conectados instanceof JsonResponse) {
+                return $conectados;
+            }
         }
 
         $guestsQuery = Guest::where('event_id', $event->id);
+
+        if (!empty($data['host_id'])) {
+            $guestsQuery->where('host_id', $data['host_id']);
+        }
 
         if (!empty($data['guest_ids'])) {
             $guestsQuery->whereIn('id', $data['guest_ids']);
@@ -185,18 +196,18 @@ class SendInvitationController extends Controller
             }
 
             // 💬 WhatsApp: se encola (el estado pasa a "sent" o "failed" cuando sale cada mensaje)
+            $cola = ['queued' => 0, 'sin_anfitrion' => 0, 'sin_conectar' => []];
             if ($porWhatsApp) {
-                $queuedCount = $this->queueWhatsApp($event, $guests, $data['media'] ?? null);
+                $cola = $this->queueWhatsApp($event, $guests, $data['media'] ?? null, $conectados);
+                $queuedCount = $cola['queued'];
             }
 
-            return response()->json([
-                'success' => true,
+            return $this->respuestaDeEnvio($cola, [
                 'message' => 'Proceso finalizado',
                 'sent' => $sentCount,
                 'failed' => $failedCount,
-                'queued' => $queuedCount,
                 'processed' => $guests->count(),
-            ]);
+            ], $porCorreo);
         } catch (Throwable $e) {
             return response()->json([
                 'success' => false,
@@ -215,14 +226,16 @@ class SendInvitationController extends Controller
     {
         $data = $request->validate([
             'event_id' => 'required|exists:ev_events,id',
+            'host_id' => 'nullable|integer',
             'media' => self::MEDIA_RULES,
         ]);
 
         $event = Event::findOrFail($data['event_id']);
 
-        // Sin WhatsApp conectado no se encola nada: todos los envíos fallarían
-        if ($respuesta = $this->whatsappDesconectado()) {
-            return $respuesta;
+        // Cada invitación sale por el WhatsApp de su anfitrión: primero se mira cuáles están conectados
+        $conectados = $this->numerosConectados();
+        if ($conectados instanceof JsonResponse) {
+            return $conectados;
         }
 
         // 🔹 Solo a quienes faltan (ver idsYaAtendidos)
@@ -232,6 +245,7 @@ class SendInvitationController extends Controller
         $guests = Guest::where('event_id', $event->id)
             ->whereNotNull('phone')
             ->where('phone', '!=', '')
+            ->when(!empty($data['host_id']), fn ($query) => $query->where('host_id', $data['host_id']))
             ->when(!empty($excludedIds), function ($query) use ($excludedIds) {
                 $query->whereNotIn('id', $excludedIds);
             })
@@ -249,7 +263,7 @@ class SendInvitationController extends Controller
         }
 
         try {
-            $queued = $this->queueWhatsApp($event, $guests, $data['media'] ?? null);
+            $cola = $this->queueWhatsApp($event, $guests, $data['media'] ?? null, $conectados);
         } catch (Throwable $e) {
             return response()->json([
                 'success' => false,
@@ -257,14 +271,12 @@ class SendInvitationController extends Controller
             ], 500);
         }
 
-        return response()->json([
-            'success' => true,
-            'message' => "{$queued} invitaciones en cola de WhatsApp.",
+        return $this->respuestaDeEnvio($cola, [
+            'message' => "{$cola['queued']} invitaciones en cola de WhatsApp.",
             'sent' => 0,
             'failed' => 0,
-            'queued' => $queued,
-            'processed' => $queued,
-        ]);
+            'processed' => $cola['queued'],
+        ], false);
     }
 
     /**
@@ -288,39 +300,105 @@ class SendInvitationController extends Controller
     }
 
     /**
-     * Devuelve la respuesta de error si WhatsApp no tiene un número vinculado
-     * (o no responde), o null si se puede enviar.
+     * Los números de WhatsApp que están conectados ahora mismo en el servicio,
+     * como [nombre del número => true]. Si no se puede saber, devuelve la
+     * respuesta de error: sin esa certeza no se encola nada.
+     *
+     * @return array<string, bool>|JsonResponse
      */
-    private function whatsappDesconectado(): ?JsonResponse
+    private function numerosConectados()
     {
-        try {
-            $estado = app(WhatsAppClient::class)->qr();
+        $mensaje = 'No se pudo consultar el servicio de WhatsApp. Revisa la conexión de los anfitriones y vuelve a intentar.';
 
-            if ($estado->successful() && $estado->json('connected') === true) {
-                return null;
+        try {
+            $respuesta = app(WhatsAppClient::class)->sessions();
+
+            if ($respuesta->successful()) {
+                return collect($respuesta->json('sessions') ?? [])
+                    ->filter(fn ($sesion) => ($sesion['connected'] ?? false) === true)
+                    ->mapWithKeys(fn ($sesion) => [(string) $sesion['id'] => true])
+                    ->all();
+            }
+
+            if ($respuesta->status() === 404) {
+                $mensaje = 'El servicio de WhatsApp instalado es anterior y no maneja un número por anfitrión. Publica la versión nueva de whatsapp-service.';
             }
         } catch (Throwable $e) {
-            // Se trata igual que "no conectado".
+            // Se responde con el mensaje general.
         }
 
-        return response()->json([
-            'success' => false,
-            'message' => 'WhatsApp no está conectado. Conéctalo desde la barra superior y vuelve a intentar.',
-        ], 409);
+        return response()->json(['success' => false, 'message' => $mensaje], 409);
     }
 
     /**
-     * Encola un trabajo de WhatsApp por invitado, separados por una pausa.
-     * Devuelve cuántos quedaron en cola (los que no tienen teléfono se omiten).
+     * Respuesta de un envío, contando lo que no salió y por qué: invitados sin
+     * anfitrión y anfitriones con el WhatsApp sin conectar.
      */
-    private function queueWhatsApp(Event $event, $guests, ?string $media): int
+    private function respuestaDeEnvio(array $cola, array $datos, bool $huboCorreo): JsonResponse
+    {
+        $motivos = [];
+        foreach ($cola['sin_conectar'] as $nombre => $cuantos) {
+            $motivos[] = "{$cuantos} de {$nombre} (su WhatsApp no está conectado)";
+        }
+        if ($cola['sin_anfitrion'] > 0) {
+            $motivos[] = "{$cola['sin_anfitrion']} sin anfitrión asignado";
+        }
+
+        $aviso = $motivos ? 'No salieron por WhatsApp: '.implode('; ', $motivos).'.' : null;
+
+        // No se encoló nada y fue por eso: es un error que hay que resolver antes de enviar
+        if ($aviso && $cola['queued'] === 0 && ! $huboCorreo) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No se envió ninguna invitación. '.$aviso,
+            ], 409);
+        }
+
+        return response()->json(array_merge($datos, [
+            'success' => true,
+            'queued' => $cola['queued'],
+            'warning' => $aviso,
+            'skipped' => [
+                'no_host' => $cola['sin_anfitrion'],
+                'offline' => collect($cola['sin_conectar'])->map(fn ($n, $nombre) => ['host' => $nombre, 'count' => $n])->values(),
+            ],
+        ]));
+    }
+
+    /**
+     * Encola un trabajo de WhatsApp por invitado. Cada uno sale por el número
+     * de su anfitrión, con pausa entre los mensajes de un mismo número.
+     *
+     * No se encolan (y se cuentan aparte) los invitados sin anfitrión y los de
+     * un anfitrión cuyo WhatsApp no está conectado: nunca salen por otro número.
+     *
+     * @param  array<string, bool>  $conectados  números conectados (ver numerosConectados)
+     * @return array{queued: int, sin_anfitrion: int, sin_conectar: array<string, int>}
+     */
+    private function queueWhatsApp(Event $event, $guests, ?string $media, array $conectados): array
     {
         $pause = max(5, (int) config('services.whatsapp.gap_seconds', 20));
-        $delay = 0;
+        $esperas = [];
         $queued = 0;
+        $sinAnfitrion = 0;
+        $sinConectar = [];
+
+        $guests->loadMissing('host');
 
         foreach ($guests as $guest) {
             if (SendWhatsAppInvitation::normalizePhone($guest->phone) === '') {
+                continue;
+            }
+
+            $anfitrion = $guest->host;
+
+            if (! $anfitrion || (int) $anfitrion->event_id !== (int) $event->id) {
+                $sinAnfitrion++;
+                continue;
+            }
+
+            if (! isset($conectados[$anfitrion->whatsappSession()])) {
+                $sinConectar[$anfitrion->name] = ($sinConectar[$anfitrion->name] ?? 0) + 1;
                 continue;
             }
 
@@ -333,15 +411,17 @@ class SendInvitationController extends Controller
                 ]
             );
 
-            SendWhatsAppInvitation::dispatch($event->id, $guest->id, $media)
-                ->delay(now()->addSeconds($delay));
+            $espera = $esperas[$anfitrion->id] ?? 0;
 
-            // Pausa variable entre mensajes: evita una ráfaga desde el mismo número
-            $delay += $pause + random_int(0, 10);
+            SendWhatsAppInvitation::dispatch($event->id, $guest->id, $media)
+                ->delay(now()->addSeconds($espera));
+
+            // Pausa variable entre mensajes del mismo número: evita una ráfaga
+            $esperas[$anfitrion->id] = $espera + $pause + random_int(0, 10);
             $queued++;
         }
 
-        return $queued;
+        return ['queued' => $queued, 'sin_anfitrion' => $sinAnfitrion, 'sin_conectar' => $sinConectar];
     }
 
 }

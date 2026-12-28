@@ -4,7 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\Guest;
 use App\Models\Event;
+use App\Models\Host;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Support\Facades\Validator;
 
@@ -15,8 +18,8 @@ class GuestController extends Controller
      */
     public function index()
     {
-        $events = Event::all(['id', 'title']); // solo lo necesario
-        $guests = Guest::all();
+        $events = Event::with('hosts')->orderBy('event_date', 'desc')->get();
+        $guests = Guest::with(['event.hosts', 'host'])->get();
 
         return view('guests.index', compact('events', 'guests'));
     }
@@ -26,7 +29,7 @@ class GuestController extends Controller
      */
     public function create()
     {
-        $events = Event::orderBy('title')->get();
+        $events = Event::with('hosts')->orderBy('title')->get();
         return view('guests.create', compact('events'));
     }
 
@@ -35,12 +38,7 @@ class GuestController extends Controller
      */
     public function store(Request $request)
     {
-        $validator = Validator::make($request->all(), [
-            'event_id' => 'required|exists:ev_events,id',
-            'name'     => 'required|string|max:255',
-            'email'    => 'nullable|email|max:255',
-            'phone'    => 'nullable|string|max:20',
-        ]);
+        $validator = $this->validador($request);
 
         if ($validator->fails()) {
             return redirect()->back()->withErrors($validator)->withInput();
@@ -57,7 +55,7 @@ class GuestController extends Controller
      */
     public function edit(Guest $guest)
     {
-        $events = Event::orderBy('title')->get();
+        $events = Event::with('hosts')->orderBy('title')->get();
         return view('guests.edit', compact('guest', 'events'));
     }
 
@@ -66,12 +64,7 @@ class GuestController extends Controller
      */
     public function update(Request $request, Guest $guest)
     {
-        $validator = Validator::make($request->all(), [
-            'event_id' => 'required|exists:ev_events,id',
-            'name'     => 'required|string|max:255',
-            'email'    => 'nullable|email|max:255',
-            'phone'    => 'nullable|string|max:20',
-        ]);
+        $validator = $this->validador($request);
 
         if ($validator->fails()) {
             return redirect()->back()->withErrors($validator)->withInput();
@@ -81,6 +74,45 @@ class GuestController extends Controller
 
         return redirect()->route('guests.index')
             ->with('success', 'Invitado actualizado correctamente.');
+    }
+
+    /**
+     * Cambiar solo el anfitrión de un invitado (desde la lista).
+     */
+    public function assignHost(Request $request, Guest $guest)
+    {
+        $data = $request->validate([
+            'host_id' => ['nullable', 'integer', Rule::exists('ev_hosts', 'id')->where('event_id', $guest->event_id)],
+        ], [
+            'host_id.exists' => 'Ese anfitrión no es del evento del invitado.',
+        ]);
+
+        $guest->update(['host_id' => $data['host_id'] ?? null]);
+
+        return response()->json([
+            'success' => true,
+            'host' => $guest->host?->name,
+        ]);
+    }
+
+    /**
+     * Dejar a nombre de un anfitrión a todos los invitados de su evento que no tienen.
+     */
+    public function assignHostToUnassigned(Request $request)
+    {
+        $data = $request->validate([
+            'host_id' => 'required|integer|exists:ev_hosts,id',
+        ]);
+
+        $host = Host::findOrFail($data['host_id']);
+        $cuantos = Guest::where('event_id', $host->event_id)->whereNull('host_id')->update(['host_id' => $host->id]);
+
+        return redirect()->route('guests.index')->with(
+            'success',
+            $cuantos === 0
+                ? 'No había invitados sin anfitrión en ese evento.'
+                : "{$cuantos} ".($cuantos === 1 ? 'invitado quedó' : 'invitados quedaron')." a nombre de {$host->name}."
+        );
     }
 
     /**
@@ -96,6 +128,8 @@ class GuestController extends Controller
 
     /**
      * Importar invitados desde archivo Excel (con respuesta JSON).
+     * Columnas: name, email, phone, companions_names y, opcional, host (o
+     * "anfitrion"): el nombre del anfitrión del evento que lo invita.
      */
     public function importarExcel(Request $request)
     {
@@ -109,15 +143,21 @@ class GuestController extends Controller
             $eventId = $request->event_id;
             $file = $request->file('excelFile');
 
+            // Anfitriones del evento, por nombre sin tildes ni mayúsculas
+            $anfitriones = Host::where('event_id', $eventId)->get();
+            $porNombre = $anfitriones->keyBy(fn ($h) => $this->normalizar($h->name));
+            $unico = $anfitriones->count() === 1 ? $anfitriones->first()->id : null;
+
             // ✅ Leemos el archivo completo
             $rows = Excel::toCollection(null, $file)[0];
 
             // Extraemos encabezados (primera fila) y limpiamos nombres
-            $headers = $rows->shift()->map(fn($h) => strtolower(trim($h)));
+            $headers = $rows->shift()->map(fn($h) => strtolower(trim((string) $h)));
 
             $insertados = 0;
             $duplicados = 0;
             $errores = 0;
+            $sinAnfitrion = 0;
 
             // ✅ Recorremos las filas restantes
             foreach ($rows as $row) {
@@ -137,6 +177,16 @@ class GuestController extends Controller
                         continue;
                     }
 
+                    // El anfitrión que lo invita: por la columna, o el único del evento
+                    $escrito = trim((string) ($data['host'] ?? $data['anfitrion'] ?? $data['anfitrión'] ?? ''));
+                    $hostId = $escrito !== ''
+                        ? $porNombre->get($this->normalizar($escrito))?->id
+                        : $unico;
+
+                    if ($hostId === null) {
+                        $sinAnfitrion++;
+                    }
+
                     // Crear invitado
                     Guest::create([
                         'name' => $data['name'],
@@ -147,6 +197,7 @@ class GuestController extends Controller
                             ? count(explode('|', $data['companions_names']))
                             : 0,
                         'event_id' => $eventId,
+                        'host_id' => $hostId,
                     ]);
 
                     $insertados++;
@@ -163,6 +214,7 @@ class GuestController extends Controller
                 'insertados' => $insertados,
                 'duplicados' => $duplicados,
                 'errores' => $errores,
+                'sin_anfitrion' => $sinAnfitrion,
             ]);
         } catch (\Exception $e) {
             // ⚠️ Manejo de errores
@@ -173,4 +225,35 @@ class GuestController extends Controller
         }
     }
 
+    /**
+     * Reglas de un invitado. El anfitrión debe ser del mismo evento; si el
+     * evento tiene uno solo y no se eligió, se le asigna ese.
+     */
+    private function validador(Request $request)
+    {
+        $eventId = $request->input('event_id');
+        $hostId = $request->input('host_id') ?: null;
+
+        if ($hostId === null && $eventId) {
+            $delEvento = Host::where('event_id', $eventId)->pluck('id');
+            $hostId = $delEvento->count() === 1 ? $delEvento->first() : null;
+        }
+
+        $request->merge(['host_id' => $hostId]);
+
+        return Validator::make($request->all(), [
+            'event_id' => 'required|exists:ev_events,id',
+            'host_id'  => ['nullable', 'integer', Rule::exists('ev_hosts', 'id')->where('event_id', $eventId)],
+            'name'     => 'required|string|max:255',
+            'email'    => 'nullable|email|max:255',
+            'phone'    => 'nullable|string|max:20',
+        ], [
+            'host_id.exists' => 'Elige un anfitrión de ese mismo evento.',
+        ]);
+    }
+
+    private function normalizar(string $texto): string
+    {
+        return Str::lower(Str::ascii(trim($texto)));
+    }
 }

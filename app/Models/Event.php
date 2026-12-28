@@ -38,6 +38,28 @@ class Event extends Model
         'user_id',
     ];
 
+    /** Quienes organizan el evento e invitan. */
+    public function hosts()
+    {
+        return $this->hasMany(Host::class, 'event_id')->orderBy('id');
+    }
+
+    /** "Carolay", "Carolay y Julián", "Ana, Luis y Marta". */
+    public static function joinNames(array $names): string
+    {
+        $names = array_values(array_filter(array_map('trim', $names), fn ($n) => $n !== ''));
+
+        return count($names) > 1
+            ? implode(', ', array_slice($names, 0, -1)).' y '.end($names)
+            : ($names[0] ?? '');
+    }
+
+    /** Los anfitriones en una frase, para la invitación. */
+    public function hostNames(): string
+    {
+        return self::joinNames($this->hosts->pluck('name')->all());
+    }
+
     /** La invitación muestra la lista para que cada invitado aparte un regalo. */
     public function showsGiftList(): bool
     {

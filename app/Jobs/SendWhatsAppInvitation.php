@@ -57,16 +57,27 @@ class SendWhatsAppInvitation implements ShouldQueue
         $status = SendInvitation::STATUS_FAILED;
         $detalle = 'El invitado no tiene teléfono.';
 
+        // La invitación sale SOLO por el WhatsApp del anfitrión del invitado.
+        // Si no tiene anfitrión, o su número no está conectado, no se envía por otro.
+        $anfitrion = $guest->host;
+        if ($anfitrion && (int) $anfitrion->event_id !== (int) $event->id) {
+            $anfitrion = null;
+        }
+
         try {
             $phone = self::normalizePhone($guest->phone);
 
-            if ($phone !== '') {
+            if (! $anfitrion) {
+                $detalle = 'No enviado: el invitado no tiene anfitrión asignado.';
+            } elseif ($phone !== '') {
                 $mensaje = self::buildMessage($event, $guest);
-                $response = $whatsapp->send($phone, $mensaje, $this->media);
+                $response = $whatsapp->send($phone, $mensaje, $this->media, $anfitrion->whatsappSession());
 
                 if ($response->successful() && $response->json('success') === true) {
                     $status = SendInvitation::STATUS_SENT;
                     $detalle = $mensaje;
+                } elseif ($response->status() === 503) {
+                    $detalle = "No enviado: el WhatsApp de {$anfitrion->name} no está conectado.";
                 } else {
                     $detalle = 'No enviado: '.($response->json('error') ?? 'HTTP '.$response->status());
                 }
@@ -107,7 +118,8 @@ class SendWhatsAppInvitation implements ShouldQueue
     /**
      * Arma el texto de la invitación con la plantilla del evento. En la
      * descripción se pueden usar: {{NOMBRES_COMPLETOS}}, {{EVENTO}}, {{FECHA}},
-     * {{HORA}}, {{LUGAR}} y {{URL}}.
+     * {{HORA}}, {{LUGAR}}, {{URL}}, {{ANFITRION}} (quien invita a este invitado)
+     * y {{ANFITRIONES}} (todos los del evento).
      */
     public static function buildMessage(Event $event, Guest $guest): string
     {
@@ -134,9 +146,21 @@ class SendWhatsAppInvitation implements ShouldQueue
                 .".\nConfirma tu asistencia aquí: {$url}";
         }
 
+        $anfitriones = $event->hostNames();
+
         return str_replace(
-            ['{{NOMBRES_COMPLETOS}}', '{{EVENTO}}', '{{FECHA}}', '{{HORA}}', '{{LUGAR}}', '{{URL}}'],
-            [$fullNames, (string) $event->title, $event->fechaLarga(), $event->horaCorta(), (string) $event->location, $url],
+            ['{{NOMBRES_COMPLETOS}}', '{{EVENTO}}', '{{FECHA}}', '{{HORA}}', '{{LUGAR}}', '{{URL}}', '{{ANFITRIONES}}', '{{ANFITRION}}'],
+            [
+                $fullNames,
+                (string) $event->title,
+                $event->fechaLarga(),
+                $event->horaCorta(),
+                (string) $event->location,
+                $url,
+                $anfitriones,
+                // Sin anfitrión propio se nombra a todos, para que la frase no quede coja
+                (string) ($guest->host?->name ?? $anfitriones),
+            ],
             $plantilla
         );
     }

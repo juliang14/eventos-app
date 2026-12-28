@@ -394,9 +394,11 @@
 
         </div>
 
-        <footer class="pb-3">
-            Con cariño, <strong>Carolay y Julián 💙</strong>
-        </footer>
+        @if($event->hosts->isNotEmpty())
+            <footer class="pb-3">
+                Con cariño, <strong>{{ $event->hostNames() }} 💙</strong>
+            </footer>
+        @endif
     </div>
 </div>
 

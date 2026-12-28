@@ -21,6 +21,14 @@
             <p class="evento__dato"><i class="bi bi-geo-alt"></i>{{ $event->location }}</p>
         @endif
         <p class="evento__dato">
+            <i class="bi bi-person-hearts"></i>
+            @if ($event->hosts->isNotEmpty())
+                Invitan: {{ $event->hostNames() }}
+            @else
+                <a href="{{ route('events.edit', $event->id) }}#anfitriones">Falta escribir los anfitriones</a>
+            @endif
+        </p>
+        <p class="evento__dato">
             <i class="bi {{ $event->gift_mode === 'envelopes' ? 'bi-envelope-heart' : 'bi-gift' }}"></i>{{ $event->gift_mode_label }}
         </p>
 

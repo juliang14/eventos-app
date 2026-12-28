@@ -1030,6 +1030,96 @@ fieldset legend.form-label { float: none; width: auto; font-size: inherit; }
 .qr__nota { margin: 0; color: var(--texto-suave); font-size: .9rem; }
 .qr__detalle { margin: .6rem 0 0; color: var(--texto-suave); font-size: .8125rem; overflow-wrap: anywhere; }
 
+/* ---------- WhatsApp de los anfitriones ---------- */
+
+.linea {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .65rem 0;
+    border-top: 1px solid var(--linea);
+}
+
+.linea__evento {
+    margin: 1rem 0 .15rem;
+    color: var(--texto-suave);
+    font-size: .8125rem;
+    font-weight: 600;
+}
+
+.linea__evento:first-child { margin-top: 0; }
+.linea__evento + .linea { border-top: 0; }
+.linea__quien { display: flex; flex-direction: column; min-width: 0; }
+.linea__quien span { color: var(--texto-suave); font-size: .875rem; }
+.linea__quien .linea__ok { color: var(--verde); font-weight: 600; }
+.linea .btn { flex: none; }
+
+.wa-general { margin-top: 1.25rem; padding-top: .75rem; border-top: 1px solid var(--linea); }
+.wa-general summary { color: var(--texto-suave); font-size: .875rem; cursor: pointer; }
+.wa-general .linea { border-top: 0; }
+
+/* Estado del WhatsApp de un anfitrión, en una línea */
+.conexion {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    color: var(--texto-suave);
+    font-size: .875rem;
+    white-space: nowrap;
+}
+
+.conexion::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #B8C2D1;
+}
+
+.conexion[data-estado="listo"] { color: var(--verde); font-weight: 600; }
+.conexion[data-estado="listo"]::before { background: var(--verde); }
+.conexion[data-estado="apagado"]::before,
+.conexion[data-estado="error"]::before { background: var(--rosa); }
+.conexion[data-estado="vinculando"]::before,
+.conexion[data-estado="qr"]::before,
+.conexion[data-estado="iniciando"]::before,
+.conexion[data-estado="reiniciando"]::before { background: var(--oro); }
+
+/* Anfitriones de un evento: en el formulario y en Enviar invitaciones */
+.anfitrion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    margin-bottom: .5rem;
+}
+
+.anfitrion .form-control { flex: 1 1 12rem; }
+.anfitrion .btn { flex: none; }
+
+.anfitriones-envio { margin: 0; padding: 0; list-style: none; }
+
+.anfitriones-envio li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .4rem 1rem;
+    padding: .6rem 0;
+    border-top: 1px solid var(--linea);
+}
+
+.anfitriones-envio li:first-child { padding-top: 0; border-top: 0; }
+.anfitriones-envio li:last-child { padding-bottom: 0; }
+.anfitriones-envio__quien { display: flex; flex-direction: column; min-width: 0; }
+.anfitriones-envio__quien span { color: var(--texto-suave); font-size: .85rem; }
+.anfitriones-envio__estado { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+
+/* Selector de anfitrión dentro de la tabla de invitados */
+.tabla-anfitrion { min-width: 9.5rem; }
+.tabla-anfitrion.sin-anfitrion { border-color: var(--oro); background-color: #FBF6EA; }
+
 a:focus-visible,
 .btn:focus-visible,
 .wa:focus-visible {

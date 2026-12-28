@@ -51,6 +51,8 @@ Route::prefix($prefix)->group(function () {
 
         // CRUD de invitados
         Route::resource('guests', GuestController::class);
+        Route::patch('/guests/{guest}/host', [GuestController::class, 'assignHost'])->name('guests.assignHost');
+        Route::post('/guests-assign-host', [GuestController::class, 'assignHostToUnassigned'])->name('guests.assignUnassigned');
         Route::post('/importar-excel', [GuestController::class, 'importarExcel'])->name('importarExcel');
 
         // CRUD de regalos
@@ -69,6 +71,11 @@ Route::prefix($prefix)->group(function () {
 
         // Puente hacia el API de WhatsApp: el navegador no llega al servicio
         // (está en la red interna), así que el QR y la sesión pasan por Laravel.
+        // Cada anfitrión tiene su propio número; "lines" trae el estado de todos.
+        Route::get('/whatsapp/lines', [WhatsAppController::class, 'lines'])->name('whatsapp.lines');
+        Route::get('/whatsapp/hosts/{host}/qr', [WhatsAppController::class, 'hostQr'])->name('whatsapp.host.qr');
+        Route::post('/whatsapp/hosts/{host}/restart', [WhatsAppController::class, 'hostRestart'])->name('whatsapp.host.restart');
+        Route::post('/whatsapp/hosts/{host}/logout', [WhatsAppController::class, 'hostLogout'])->name('whatsapp.host.logout');
         Route::get('/whatsapp/qr', [WhatsAppController::class, 'qr'])->name('whatsapp.qr');
         Route::get('/whatsapp/media', [WhatsAppController::class, 'media'])->name('whatsapp.media');
         Route::post('/whatsapp/restart', [WhatsAppController::class, 'restart'])->name('whatsapp.restart');
