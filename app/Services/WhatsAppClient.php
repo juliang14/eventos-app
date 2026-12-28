@@ -36,6 +36,15 @@ class WhatsAppClient
         return $this->http()->get('/media');
     }
 
+    /**
+     * Reinicia la conexión del servicio. Con $borrar también olvida la
+     * vinculación guardada, para empezar con un código QR nuevo.
+     */
+    public function restart(bool $borrar = false): Response
+    {
+        return $this->http(20)->post('/restart', ['wipe' => $borrar]);
+    }
+
     /** Cierra la sesión de WhatsApp vinculada. */
     public function logout(): Response
     {

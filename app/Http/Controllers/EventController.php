@@ -35,12 +35,15 @@ class EventController extends Controller
             'title' => 'required|string|max:255',
             'event_date' => 'required|date',
             'location' => 'required|string|max:255',
+            'gift_mode' => 'nullable|in:gifts,envelopes,both',
+            'description' => 'nullable|string|max:4000',
         ]);
 
         Event::create([
             'title'       => $request->title,
             'event_date'  => Carbon::parse($request->event_date)->format('Y-m-d H:i:s'),
             'location'    => $request->location,
+            'gift_mode'   => $request->input('gift_mode') ?: Event::GIFTS_LIST,
             'description' => $request->description,
             'user_id'     => auth()->id(), 
         ]);
@@ -62,20 +65,39 @@ class EventController extends Controller
     public function update(Request $request, Event $event)
     {
         $request->validate([
-            'title' => 'required',
+            'title' => 'required|string|max:255',
             'event_date' => 'required|date',
-            'location' => 'required',
+            'location' => 'required|string|max:255',
+            'gift_mode' => 'nullable|in:gifts,envelopes,both',
+            'description' => 'nullable|string|max:4000',
         ]);
 
         $event->update([
             'title'       => $request->title,
             'event_date'  => Carbon::parse($request->event_date)->format('Y-m-d H:i:s'),
             'location'    => $request->location,
+            'gift_mode'   => $request->input('gift_mode') ?: $event->gift_mode,
             'description' => $request->description,
         ]);
 
         return redirect()->route('events.index')
                          ->with('success', 'Evento actualizado.');
+    }
+
+    /**
+     * Cambia solo lo que pueden regalar los invitados (lista, lluvia de sobres
+     * o las dos). Se usa desde la pantalla de Regalos.
+     */
+    public function updateGiftMode(Request $request, Event $event)
+    {
+        $data = $request->validate([
+            'gift_mode' => 'required|in:gifts,envelopes,both',
+        ]);
+
+        $event->update(['gift_mode' => $data['gift_mode']]);
+
+        return redirect()->back()
+                         ->with('success', "«{$event->title}» ahora usa: ".mb_strtolower($event->gift_mode_label).'.');
     }
 
     public function destroy(Event $event)

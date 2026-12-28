@@ -63,6 +63,7 @@ return [
         'quantity' => 'la cantidad',
         'image' => 'la imagen',
         'file' => 'el archivo',
+        'gift_mode' => 'la opción de regalos',
         'media' => 'el adjunto',
         'channel' => 'el canal de envío',
     ],

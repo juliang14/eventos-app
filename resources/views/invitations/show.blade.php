@@ -192,6 +192,38 @@
             transform: scale(1.02);
         }
 
+        /* 💌 Lluvia de sobres */
+        .envelopes-note {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            max-width: 560px;
+            margin: 0 auto 22px;
+            padding: 16px 18px;
+            border: 1px dashed #9ec5fe;
+            border-radius: 14px;
+            background: #f7fbff;
+            color: #004080;
+            text-align: left;
+        }
+
+        .envelopes-note .envelopes-icon {
+            flex: none;
+            font-size: 2rem;
+            line-height: 1;
+        }
+
+        .envelopes-note h5 {
+            margin: 0 0 2px;
+            font-weight: 600;
+        }
+
+        .envelopes-note p {
+            margin: 0;
+            color: #4a4a4a;
+            font-size: 0.95rem;
+        }
+
     </style>
 </head>
 <body>
@@ -242,16 +274,45 @@
 
             {{-- 💝 Sección de regalos (solo visible si confirmed == 0 o al modificar respuesta) --}}
             <div id="giftsForm" class="{{ $guest->confirmed != 0 ? 'd-none' : '' }}">
+                @php
+                    // Según lo que eligió el anfitrión: lista de regalos, lluvia de sobres o las dos
+                    $conLista = $event->showsGiftList();
+                    $conSobres = $event->showsEnvelopes();
+                @endphp
+
                 <div class="description text-center">
-                    Nos encantaría contar contigo en este día tan especial 🌟.  
-                    Si deseas compartir un detalle, puedes ayudarnos con alguno de los regalos de la lista 🎁.  
+                    Nos encantaría contar contigo en este día tan especial 🌟.
+                    @if($conLista && $conSobres)
+                        Si deseas compartir un detalle, puedes elegir alguno de los regalos de la lista 🎁 o traerlo en un sobre 💌.
+                    @elseif($conSobres)
+                        Si deseas compartir un detalle, tendremos lluvia de sobres 💌.
+                    @else
+                        Si deseas compartir un detalle, puedes ayudarnos con alguno de los regalos de la lista 🎁.
+                    @endif
                     ¡No te sientas comprometido! Tu presencia es lo más importante 💙.<br><br>
 
                     📩 <b>Por favor, confirma tu asistencia al final de la página usando el botón de confirmación</b> 🙏💫
                 </div>
 
+                @if($conSobres)
+                    <div class="envelopes-note">
+                        <span class="envelopes-icon" aria-hidden="true">💌</span>
+                        <div>
+                            <h5>Lluvia de sobres</h5>
+                            <p>
+                                @if($conLista)
+                                    Si prefieres, en lugar de un regalo de la lista puedes traer tu detalle en un sobre el día del evento.
+                                @else
+                                    Puedes traer tu detalle en un sobre el día del evento. No hace falta elegir nada aquí.
+                                @endif
+                            </p>
+                        </div>
+                    </div>
+                @endif
+
                 <form method="POST" action="{{ route('invitations.rsvp', $guest->invite_code) }}">
                     @csrf
+                    @if($conLista)
                     <div class="gifts-section">
                         <h5>🎁 Selecciona tu(s) regalo(s)</h5>
                         {{-- 💬 Mensaje si ya confirmó asistencia --}}
@@ -320,6 +381,7 @@
                             @endforeach
                         </div>
                     </div>
+                    @endif
 
                     <div class="text-center mt-4">
                         <button type="submit" name="status" value="confirmed" class="btn btn-confirm me-2" id="btnConfirm">

@@ -47,6 +47,7 @@ Route::prefix($prefix)->group(function () {
 
         // CRUD de eventos
         Route::resource('events', EventController::class);
+        Route::patch('/events/{event}/gift-mode', [EventController::class, 'updateGiftMode'])->name('events.giftMode');
 
         // CRUD de invitados
         Route::resource('guests', GuestController::class);
@@ -70,6 +71,7 @@ Route::prefix($prefix)->group(function () {
         // (está en la red interna), así que el QR y la sesión pasan por Laravel.
         Route::get('/whatsapp/qr', [WhatsAppController::class, 'qr'])->name('whatsapp.qr');
         Route::get('/whatsapp/media', [WhatsAppController::class, 'media'])->name('whatsapp.media');
+        Route::post('/whatsapp/restart', [WhatsAppController::class, 'restart'])->name('whatsapp.restart');
         Route::post('/whatsapp/logout', [WhatsAppController::class, 'logout'])->name('whatsapp.logout');
     });
 

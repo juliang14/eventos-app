@@ -15,7 +15,9 @@ class GiftController extends Controller
     public function index()
     {
         $gifts = Gift::with('event')->latest()->get();
-        return view('gifts.index', compact('gifts'));
+        $events = Event::orderBy('event_date', 'desc')->get();
+
+        return view('gifts.index', compact('gifts', 'events'));
     }
 
     /**

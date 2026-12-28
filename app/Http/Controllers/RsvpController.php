@@ -14,7 +14,10 @@ class RsvpController extends Controller
     {
         $guest = Guest::where('invite_code', $invite_code)->firstOrFail();
         $event = $guest->event;
-        $gifts = Gift::where('event_id', $event->id)->get();
+        // Con lluvia de sobres sola, la invitación no muestra la lista de regalos
+        $gifts = $event->showsGiftList()
+            ? Gift::where('event_id', $event->id)->get()
+            : collect();
 
         if ($request->has('change')) {
             session(['allow_change' => true]);
@@ -34,6 +37,11 @@ class RsvpController extends Controller
             'gifts' => 'array',
             'gifts.*' => 'integer|exists:ev_gifts,id'
         ]);
+
+        // Si el evento no usa lista de regalos, no se aparta ninguno
+        if (! $guest->event->showsGiftList()) {
+            $data['gifts'] = [];
+        }
 
         DB::transaction(function() use ($guest, $data) {
 

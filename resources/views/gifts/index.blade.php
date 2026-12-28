@@ -9,7 +9,7 @@
     <header class="encabezado">
         <div>
             <h1 class="encabezado__titulo">Regalos</h1>
-            <p class="encabezado__texto">La lista que ven tus invitados al confirmar, para que cada uno aparte el suyo.</p>
+            <p class="encabezado__texto">Elige qué pueden regalar los invitados de cada evento y arma la lista que ven al confirmar.</p>
         </div>
         <div class="encabezado__acciones">
             <a href="{{ route('gifts.create') }}" class="btn btn-primary">
@@ -26,11 +26,47 @@
         </div>
     @endif
 
+    {{-- Qué pueden regalar los invitados de cada evento --}}
+    @if($events->isNotEmpty())
+        <div class="card mb-4">
+            <div class="card-body">
+                <h2 class="seccion__titulo mt-0">¿Qué pueden regalar?</h2>
+                <ul class="modos">
+                    @foreach($events as $event)
+                        <li class="modos__evento">
+                            <div class="modos__nombre">
+                                <strong>{{ $event->title }}</strong>
+                                <span>{{ $event->event_date->translatedFormat('j \d\e F \d\e Y') }}</span>
+                            </div>
+                            <form action="{{ route('events.giftMode', $event) }}" method="POST" class="modos__opciones"
+                                  role="group" aria-label="Regalos de {{ $event->title }}">
+                                @csrf
+                                @method('PATCH')
+                                @foreach(['gifts' => ['bi-gift', 'Lista de regalos'], 'envelopes' => ['bi-envelope-heart', 'Lluvia de sobres'], 'both' => ['bi-stars', 'Las dos']] as $valor => [$icono, $nombre])
+                                    <button type="submit" name="gift_mode" value="{{ $valor }}"
+                                            class="modos__opcion {{ $event->gift_mode === $valor ? 'modos__opcion--activa' : '' }}"
+                                            aria-pressed="{{ $event->gift_mode === $valor ? 'true' : 'false' }}">
+                                        <i class="bi {{ $icono }}" aria-hidden="true"></i>{{ $nombre }}
+                                    </button>
+                                @endforeach
+                            </form>
+                        </li>
+                    @endforeach
+                </ul>
+                <p class="form-text mb-0 mt-3">
+                    Con <b>lluvia de sobres</b> la invitación le cuenta al invitado que puede llevar su detalle en un sobre.
+                    La lista de abajo solo se muestra en los eventos que usan lista.
+                </p>
+            </div>
+        </div>
+    @endif
+
     {{-- Sin registros --}}
     @if($gifts->isEmpty())
-        <div class="text-center text-muted py-5">
-            <i class="bi bi-gift fs-1 d-block mb-2"></i>
-            <p class="fs-5">No hay regalos registrados todavía.</p>
+        <div class="vacio">
+            <i class="bi bi-gift"></i>
+            <p class="vacio__titulo">Todavía no hay regalos en la lista</p>
+            <p>Agrega el primero con «Agregar regalo». Si tu evento solo usa lluvia de sobres, no necesitas lista.</p>
         </div>
     @else
     <div class="card shadow-sm border-0">
@@ -83,7 +119,12 @@
                                         style="width: 50px; height: 50px; object-fit: cover;">
                                 </td>
                                 <td class="fw-semibold">{{ $gift->name }}</td>
-                                <td>{{ $gift->event->title ?? 'Sin evento' }}</td>
+                                <td>
+                                    {{ $gift->event->title ?? 'Sin evento' }}
+                                    @if($gift->event && ! $gift->event->showsGiftList())
+                                        <span class="badge bg-secondary ms-1" title="Este evento usa lluvia de sobres: la lista no se muestra en la invitación">No se muestra</span>
+                                    @endif
+                                </td>
                                 <td>{{ $gift->quantity }}</td>
                                 <td>{{ $gift->reserved_count }}</td>
                                 <td>

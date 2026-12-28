@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\WhatsAppClient;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -51,6 +52,38 @@ class WhatsAppController extends Controller
             ]);
         } catch (Throwable $e) {
             return response()->json(['files' => []]);
+        }
+    }
+
+    /**
+     * Reiniciar la conexión cuando la vinculación se queda a medias.
+     * Con "wipe" se borra lo guardado y sale un código QR nuevo.
+     */
+    public function restart(Request $request, WhatsAppClient $whatsapp): JsonResponse
+    {
+        try {
+            $response = $whatsapp->restart($request->boolean('wipe'));
+
+            if ($response->successful()) {
+                return response()->json([
+                    'success' => (bool) $response->json('success'),
+                    'message' => $response->json('message'),
+                ]);
+            }
+
+            return response()->json([
+                'success' => false,
+                'message' => $response->status() === 404
+                    ? 'El servicio de WhatsApp instalado todavía no permite reiniciar desde aquí. Publica la versión nueva de whatsapp-service.'
+                    : $this->motivo($response->status()),
+            ], 502);
+        } catch (Throwable $e) {
+            Log::warning('No se pudo reiniciar la conexión de WhatsApp', ['error' => $e->getMessage()]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'No se pudo contactar el servicio de WhatsApp.',
+            ], 502);
         }
     }
 

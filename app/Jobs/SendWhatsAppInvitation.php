@@ -105,8 +105,9 @@ class SendWhatsAppInvitation implements ShouldQueue
     }
 
     /**
-     * Arma el texto de la invitación con la plantilla del evento
-     * ({{NOMBRES_COMPLETOS}} y {{URL}} en la descripción).
+     * Arma el texto de la invitación con la plantilla del evento. En la
+     * descripción se pueden usar: {{NOMBRES_COMPLETOS}}, {{EVENTO}}, {{FECHA}},
+     * {{HORA}}, {{LUGAR}} y {{URL}}.
      */
     public static function buildMessage(Event $event, Guest $guest): string
     {
@@ -133,7 +134,11 @@ class SendWhatsAppInvitation implements ShouldQueue
                 .".\nConfirma tu asistencia aquí: {$url}";
         }
 
-        return str_replace(['{{NOMBRES_COMPLETOS}}', '{{URL}}'], [$fullNames, $url], $plantilla);
+        return str_replace(
+            ['{{NOMBRES_COMPLETOS}}', '{{EVENTO}}', '{{FECHA}}', '{{HORA}}', '{{LUGAR}}', '{{URL}}'],
+            [$fullNames, (string) $event->title, $event->fechaLarga(), $event->horaCorta(), (string) $event->location, $url],
+            $plantilla
+        );
     }
 
     /** Deja solo dígitos y agrega el 57 a los celulares colombianos de 10 dígitos. */

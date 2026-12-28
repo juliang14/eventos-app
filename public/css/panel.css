@@ -159,6 +159,7 @@ body {
 
 .wa[data-estado="conectado"] .wa__punto { background: var(--verde); }
 .wa[data-estado="desconectado"] .wa__punto { background: var(--rosa); }
+.wa[data-estado="vinculando"] .wa__punto { background: var(--oro); }
 
 .usuario {
     display: inline-flex;
@@ -501,6 +502,231 @@ body {
     font-size: .85rem;
 }
 
+/* ---------- Evento: regalos, mensaje y sus herramientas ---------- */
+
+fieldset legend.form-label { float: none; width: auto; font-size: inherit; }
+
+/* Tres opciones para elegir una (lista, lluvia de sobres o las dos) */
+.opciones {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .6rem;
+}
+
+.opcion { position: relative; margin: 0; cursor: pointer; }
+.opcion input { position: absolute; opacity: 0; pointer-events: none; }
+
+.opcion__caja {
+    display: flex;
+    flex-direction: column;
+    gap: .15rem;
+    height: 100%;
+    padding: .75rem .85rem;
+    border: 1px solid var(--linea-fuerte);
+    border-radius: .75rem;
+    background: #fff;
+}
+
+.opcion__caja i { color: var(--texto-suave); font-size: 1.15rem; }
+.opcion__nombre { color: var(--texto); font-weight: 600; }
+.opcion__ayuda { color: var(--texto-suave); font-size: .8125rem; line-height: 1.35; }
+
+.opcion:hover .opcion__caja { border-color: #9FB3CF; }
+
+.opcion input:checked + .opcion__caja {
+    border-color: var(--tinta);
+    background: var(--cielo-claro);
+    box-shadow: inset 0 0 0 1px var(--tinta);
+}
+
+.opcion input:checked + .opcion__caja i { color: var(--tinta); }
+
+.opcion input:focus-visible + .opcion__caja {
+    outline: 2px solid var(--rosa);
+    outline-offset: 2px;
+}
+
+/* Cuadro del mensaje con su barra de formato */
+.editor {
+    border: 1px solid var(--linea-fuerte);
+    border-radius: .625rem;
+    background: #fff;
+}
+
+.editor:focus-within {
+    border-color: var(--tinta);
+    box-shadow: 0 0 0 3px rgba(111, 160, 220, .38);
+}
+
+.editor.is-invalid { border-color: var(--rosa); }
+
+.editor__barra {
+    display: flex;
+    align-items: center;
+    gap: .15rem;
+    padding: .3rem .4rem;
+    border-bottom: 1px solid var(--linea);
+}
+
+.editor__boton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.1rem;
+    height: 2.1rem;
+    border: 0;
+    border-radius: .45rem;
+    background: transparent;
+    color: var(--texto-suave);
+    font-size: 1.1rem;
+}
+
+.editor__boton:hover,
+.editor__boton[aria-expanded="true"] { background: var(--cielo-claro); color: var(--tinta); }
+
+.editor__boton:focus-visible,
+.etiqueta:focus-visible,
+.emojis__emoji:focus-visible,
+.modos__opcion:focus-visible {
+    outline: 2px solid var(--rosa);
+    outline-offset: 1px;
+}
+
+.editor__separador { width: 1px; height: 1.3rem; margin: 0 .3rem; background: var(--linea); }
+
+.editor__texto {
+    display: block;
+    width: 100%;
+    min-height: 11rem;
+    padding: .7rem .85rem;
+    border: 0;
+    border-radius: 0 0 .625rem .625rem;
+    background: transparent;
+    color: var(--texto);
+    line-height: 1.5;
+    resize: vertical;
+}
+
+.editor__texto:focus { outline: none; }
+.editor__texto::placeholder { color: #8A97AB; }
+
+.editor__emojis { position: relative; }
+
+.emojis {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + .35rem);
+    left: 0;
+    width: min(21rem, calc(100vw - 4rem));
+    max-height: 17rem;
+    padding: .6rem;
+    overflow-y: auto;
+    border: 1px solid var(--linea);
+    border-radius: .75rem;
+    background: #fff;
+    box-shadow: 0 12px 28px rgba(23, 38, 77, .16);
+}
+
+.emojis__grupo { margin: .3rem .2rem .2rem; color: var(--texto-suave); font-size: .75rem; font-weight: 600; }
+.emojis__grupo:first-child { margin-top: 0; }
+.emojis__lista { display: grid; grid-template-columns: repeat(8, 1fr); gap: .1rem; }
+
+.emojis__emoji {
+    aspect-ratio: 1;
+    padding: 0;
+    border: 0;
+    border-radius: .4rem;
+    background: transparent;
+    font-size: 1.25rem;
+    line-height: 1;
+}
+
+.emojis__emoji:hover { background: var(--cielo-claro); }
+
+/* Etiquetas que se llenan solas (nombres, fecha, enlace…) */
+.etiquetas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .4rem;
+    margin-top: .6rem;
+}
+
+.etiquetas__titulo { color: var(--texto-suave); font-size: .85rem; }
+
+.etiqueta {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    padding: .25rem .6rem;
+    border: 1px solid var(--linea-fuerte);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--tinta);
+    font-size: .85rem;
+    font-weight: 600;
+}
+
+.etiqueta:hover { border-color: var(--tinta); background: var(--cielo-claro); }
+.etiqueta i { color: var(--texto-suave); }
+
+/* Vista previa: formato de WhatsApp */
+.vista-previa__burbuja strong { font-weight: 700; }
+.vista-previa__burbuja code {
+    color: inherit;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .9em;
+}
+.vista-previa__enlace { color: #1B6FD0; }
+
+/* ---------- Regalos: qué usa cada evento ---------- */
+
+.modos { margin: 0; padding: 0; list-style: none; }
+
+.modos__evento {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem 1rem;
+    padding: .7rem 0;
+    border-top: 1px solid var(--linea);
+}
+
+.modos__evento:first-child { padding-top: 0; border-top: 0; }
+.modos__nombre { display: flex; flex-direction: column; min-width: 0; }
+.modos__nombre span { color: var(--texto-suave); font-size: .85rem; }
+
+.modos__opciones {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    padding: .25rem;
+    border-radius: .75rem;
+    background: var(--cielo-claro);
+}
+
+.modos__opcion {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    padding: .4rem .75rem;
+    border: 0;
+    border-radius: .55rem;
+    background: transparent;
+    color: var(--texto-suave);
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+.modos__opcion:hover { color: var(--tinta); }
+
+.modos__opcion--activa {
+    background: #fff;
+    color: var(--tinta);
+    box-shadow: 0 1px 2px rgba(23, 38, 77, .14);
+}
+
 .comodin {
     padding: .05rem .35rem;
     border-radius: .35rem;
@@ -790,6 +1016,20 @@ body {
 
 .qr img { max-width: 240px; width: 100%; height: auto; }
 
+/* Mientras no hay código: en qué va la conexión */
+.qr__aviso {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .6rem;
+    max-width: 22rem;
+    text-align: center;
+}
+
+.qr__titulo { margin: 0; color: var(--tinta); font-weight: 600; }
+.qr__nota { margin: 0; color: var(--texto-suave); font-size: .9rem; }
+.qr__detalle { margin: .6rem 0 0; color: var(--texto-suave); font-size: .8125rem; overflow-wrap: anywhere; }
+
 a:focus-visible,
 .btn:focus-visible,
 .wa:focus-visible {
@@ -817,6 +1057,12 @@ a:focus-visible,
     }
     .usuario { padding: .25rem !important; }
     .usuario.dropdown-toggle::after { display: none; }
+
+    .opciones { grid-template-columns: 1fr; }
+    .opcion__caja { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: .5rem; }
+    .opcion__ayuda { flex-basis: 100%; }
+    .modos__opciones { width: 100%; }
+    .modos__opcion { flex: 1 1 auto; justify-content: center; }
 
     /* Envío: cada control ocupa todo el ancho */
     .envio { width: 100%; }

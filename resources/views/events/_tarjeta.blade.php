@@ -20,6 +20,9 @@
         @if ($event->location)
             <p class="evento__dato"><i class="bi bi-geo-alt"></i>{{ $event->location }}</p>
         @endif
+        <p class="evento__dato">
+            <i class="bi {{ $event->gift_mode === 'envelopes' ? 'bi-envelope-heart' : 'bi-gift' }}"></i>{{ $event->gift_mode_label }}
+        </p>
 
         <div class="evento__acciones">
             <a href="{{ route('events.edit', $event->id) }}" class="btn btn-outline-primary btn-sm">
