@@ -19,7 +19,7 @@ Invitado / admin ──HTTPS──> Cloudflare Tunnel ──> eventos-web :8083 
 
 ## Variables y secretos
 
-GitHub → `eventros-app` → Settings → Environments → **produccion**:
+GitHub → `eventos-app` → Settings → Environments → **produccion**:
 
 | Tipo | Nombre | Valor |
 |---|---|---|
@@ -37,7 +37,7 @@ El workflow arma un `.env` temporal con estos valores y lo borra al terminar.
 
 ## Primera vez
 
-1. **Runner** en el CT 100: GitHub → `eventros-app` → Settings → Actions → Runners → *New self-hosted runner*.
+1. **Runner** en el CT 100: GitHub → `eventos-app` → Settings → Actions → Runners → *New self-hosted runner*.
    Seguir los comandos que muestra esa página dentro de `/opt/runners/eventos`, como el usuario `github`,
    agregando `--name servicios-eventos --labels eventos` al `config.sh`. Luego `./svc.sh install github` y `./svc.sh start`.
 2. **Environment `produccion`** con las variables y secretos de la tabla.
