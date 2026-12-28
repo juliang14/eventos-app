@@ -1,0 +1,92 @@
+name: Desplegar eventos
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: desplegar-eventos
+  cancel-in-progress: false
+
+jobs:
+  desplegar:
+    runs-on: [self-hosted, eventos]
+    environment: produccion
+    env:
+      APP_URL: ${{ vars.APP_URL }}
+      PUERTO: ${{ vars.PUERTO }}
+      APP_KEY: ${{ secrets.APP_KEY }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      DB_ROOT_PASSWORD: ${{ secrets.DB_ROOT_PASSWORD }}
+      WHATSAPP_API_KEY: ${{ secrets.WHATSAPP_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Revisar variables y secretos
+        run: |
+          faltan=""
+          for nombre in APP_URL PUERTO APP_KEY DB_PASSWORD DB_ROOT_PASSWORD WHATSAPP_API_KEY; do
+            eval "valor=\${$nombre}"
+            [ -n "$valor" ] || faltan="$faltan $nombre"
+          done
+          if [ -n "$faltan" ]; then
+            echo "Faltan en el Environment produccion:$faltan" >&2
+            exit 1
+          fi
+
+      - name: Crear la red del API de WhatsApp si no existe
+        run: docker network inspect whatsapp_red >/dev/null 2>&1 || docker network create --internal whatsapp_red
+
+      - name: Armar .env temporal
+        run: |
+          umask 077
+          # printf con %s: los valores no pasan por la expansión del shell.
+          {
+            printf 'APP_NAME=Eventos\n'
+            printf 'APP_ENV=production\n'
+            printf 'APP_DEBUG=false\n'
+            printf 'APP_KEY=%s\n' "$APP_KEY"
+            printf 'APP_URL=%s\n' "$APP_URL"
+            printf 'APP_TIMEZONE=America/Bogota\n'
+            printf 'APP_ROUTE_PREFIX=\n'
+            printf 'APP_ALLOW_REGISTRATION=false\n'
+            printf 'LOG_CHANNEL=stderr\n'
+            printf 'LOG_LEVEL=info\n'
+            printf 'DB_CONNECTION=mysql\n'
+            printf 'DB_HOST=db\n'
+            printf 'DB_PORT=3306\n'
+            printf 'DB_DATABASE=eventos\n'
+            printf 'DB_USERNAME=eventos\n'
+            printf 'DB_PASSWORD=%s\n' "$DB_PASSWORD"
+            printf 'DB_ROOT_PASSWORD=%s\n' "$DB_ROOT_PASSWORD"
+            printf 'SESSION_DRIVER=database\n'
+            printf 'SESSION_SECURE_COOKIE=true\n'
+            printf 'CACHE_STORE=database\n'
+            printf 'QUEUE_CONNECTION=database\n'
+            printf 'DB_QUEUE_RETRY_AFTER=300\n'
+            printf 'MAIL_MAILER=log\n'
+            printf 'WHATSAPP_URL=http://whatsapp:3000\n'
+            printf 'WHATSAPP_API_KEY=%s\n' "$WHATSAPP_API_KEY"
+            printf 'WHATSAPP_GAP_SECONDS=20\n'
+            printf 'PUERTO=%s\n' "$PUERTO"
+          } > .env
+
+      - name: Construir y levantar
+        run: docker compose up -d --build
+
+      - name: Verificar que responde
+        run: |
+          for intento in $(seq 1 36); do
+            if curl -fsS -o /dev/null "http://localhost:${PUERTO}/up"; then
+              echo "eventos-app responde en el puerto ${PUERTO}"
+              exit 0
+            fi
+            sleep 5
+          done
+          docker compose logs --tail=80 web
+          exit 1
+
+      - name: Borrar .env
+        if: always()
+        run: rm -f .env
