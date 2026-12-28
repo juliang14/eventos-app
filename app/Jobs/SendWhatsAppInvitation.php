@@ -1,0 +1,146 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\Event;
+use App\Models\Guest;
+use App\Models\SendInvitation;
+use App\Services\WhatsAppClient;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * Envía la invitación de un invitado por WhatsApp.
+ *
+ * Va en cola (un invitado por trabajo, con pausa entre uno y otro) para que
+ * el envío no dependa de una sola petición web larga ni salga en ráfaga.
+ */
+class SendWhatsAppInvitation implements ShouldQueue
+{
+    use Queueable;
+
+    /** Un solo intento: si falla queda como "failed" y se reenvía a mano. */
+    public int $tries = 1;
+
+    /** Debe ser menor que DB_QUEUE_RETRY_AFTER para que no se tome dos veces. */
+    public int $timeout = 180;
+
+    public function __construct(
+        public int $eventId,
+        public int $guestId,
+        public ?string $media = null,
+    ) {
+    }
+
+    public function handle(WhatsAppClient $whatsapp): void
+    {
+        $event = Event::find($this->eventId);
+        $guest = Guest::find($this->guestId);
+
+        if (! $event || ! $guest || (int) $guest->event_id !== (int) $event->id) {
+            return;
+        }
+
+        // Si ya salió (por ejemplo, el trabajo se encoló dos veces), no se repite.
+        $previa = SendInvitation::where('event_id', $event->id)
+            ->where('guest_id', $guest->id)
+            ->first();
+
+        if ($previa
+            && $previa->channel === SendInvitation::CHANNEL_WHATSAPP
+            && $previa->status === SendInvitation::STATUS_SENT) {
+            return;
+        }
+
+        $status = SendInvitation::STATUS_FAILED;
+        $detalle = 'El invitado no tiene teléfono.';
+
+        try {
+            $phone = self::normalizePhone($guest->phone);
+
+            if ($phone !== '') {
+                $mensaje = self::buildMessage($event, $guest);
+                $response = $whatsapp->send($phone, $mensaje, $this->media);
+
+                if ($response->successful() && $response->json('success') === true) {
+                    $status = SendInvitation::STATUS_SENT;
+                    $detalle = $mensaje;
+                } else {
+                    $detalle = 'No enviado: '.($response->json('error') ?? 'HTTP '.$response->status());
+                }
+            }
+        } catch (Throwable $e) {
+            Log::error('Error enviando invitación por WhatsApp', [
+                'guest' => $guest->id,
+                'error' => $e->getMessage(),
+            ]);
+            $detalle = 'No enviado: '.$e->getMessage();
+        }
+
+        SendInvitation::updateOrCreate(
+            ['event_id' => $event->id, 'guest_id' => $guest->id],
+            [
+                'channel' => SendInvitation::CHANNEL_WHATSAPP,
+                'status' => $status,
+                'message' => $detalle,
+            ]
+        );
+    }
+
+    /**
+     * Si el trabajo muere sin terminar (tiempo agotado, worker reiniciado),
+     * la invitación no se queda como "pending" para siempre.
+     */
+    public function failed(?Throwable $e): void
+    {
+        SendInvitation::where('event_id', $this->eventId)
+            ->where('guest_id', $this->guestId)
+            ->where('status', SendInvitation::STATUS_PENDING)
+            ->update([
+                'status' => SendInvitation::STATUS_FAILED,
+                'message' => 'No enviado: '.($e?->getMessage() ?? 'el trabajo no terminó'),
+            ]);
+    }
+
+    /**
+     * Arma el texto de la invitación con la plantilla del evento
+     * ({{NOMBRES_COMPLETOS}} y {{URL}} en la descripción).
+     */
+    public static function buildMessage(Event $event, Guest $guest): string
+    {
+        // Enlace personal de confirmación, armado con APP_URL.
+        $url = route('invitations.show', ['code' => $guest->invite_code]);
+
+        // Nombre del invitado y de sus acompañantes: "Ana, Luis y Marta".
+        $names = [$guest->name];
+        if (! empty($guest->companions_names)) {
+            $names = array_merge($names, array_filter(array_map('trim', explode('|', $guest->companions_names))));
+        }
+
+        $fullNames = count($names) > 1
+            ? implode(', ', array_slice($names, 0, -1)).' y '.end($names)
+            : $names[0];
+
+        $plantilla = trim((string) $event->description);
+
+        if ($plantilla === '') {
+            $fecha = $event->event_date ? $event->event_date->format('d/m/Y H:i') : '';
+
+            return "Hola {$fullNames}, tienes una invitación a \"{$event->title}\""
+                .($fecha !== '' ? " el {$fecha}" : '')
+                .".\nConfirma tu asistencia aquí: {$url}";
+        }
+
+        return str_replace(['{{NOMBRES_COMPLETOS}}', '{{URL}}'], [$fullNames, $url], $plantilla);
+    }
+
+    /** Deja solo dígitos y agrega el 57 a los celulares colombianos de 10 dígitos. */
+    public static function normalizePhone(?string $phone): string
+    {
+        $digits = preg_replace('/\D/', '', (string) $phone);
+
+        return strlen($digits) === 10 ? '57'.$digits : $digits;
+    }
+}

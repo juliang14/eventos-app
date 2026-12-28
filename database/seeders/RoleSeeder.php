@@ -9,7 +9,8 @@ class RoleSeeder extends Seeder
 {
     public function run(): void
     {
-        DB::table('ev_roles')->insert([
+        // insertOrIgnore: se puede ejecutar en cada despliegue sin duplicar ni fallar.
+        DB::table('ev_roles')->insertOrIgnore([
             ['name' => 'admin'],
             ['name' => 'user'],
         ]);

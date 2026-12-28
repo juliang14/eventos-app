@@ -28,17 +28,39 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Application URL (auto detect local / production)
+    | Application URL
     |--------------------------------------------------------------------------
     |
-    | Laravel usará automáticamente la URL correcta según el entorno.
-    | Si APP_ENV=production, usa APP_URL_PROD, de lo contrario APP_URL_LOCAL.
+    | Dirección pública de la app, sin barra final. Con ella se arman los
+    | enlaces de las invitaciones (también los que salen desde la cola).
+    | Local: http://127.0.0.1:8000 · Servidor: https://eventos.devjgomez.com
     |
     */
 
-    'url' => env('APP_ENV') === 'production'
-        ? env('APP_URL_PROD', 'https://devjgomez.com/eventos-app')
-        : env('APP_URL_LOCAL', 'http://localhost:8000'),
+    'url' => env('APP_URL', 'http://localhost'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Prefijo de rutas
+    |--------------------------------------------------------------------------
+    |
+    | Vacío cuando la app tiene su propio dominio o subdominio. Solo se llena
+    | si se sirve dentro de una carpeta (por ejemplo "eventos-app").
+    |
+    */
+
+    'route_prefix' => trim((string) env('APP_ROUTE_PREFIX', ''), '/'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Registro público de usuarios
+    |--------------------------------------------------------------------------
+    |
+    | Apagado por defecto: el administrador se crea con "php artisan admin:crear".
+    |
+    */
+
+    'allow_registration' => (bool) env('APP_ALLOW_REGISTRATION', false),
 
     /*
     |--------------------------------------------------------------------------
@@ -46,7 +68,7 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'timezone' => 'UTC',
+    'timezone' => env('APP_TIMEZONE', 'UTC'),
 
     /*
     |--------------------------------------------------------------------------

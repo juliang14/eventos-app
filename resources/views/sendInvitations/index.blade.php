@@ -85,6 +85,14 @@
                             <option value="both">📬 Ambos</option>
                         </select>
                     </div>
+                    <div class="d-inline-block me-2">
+                        <label for="mediaSelect" class="form-label fw-semibold mb-1 small text-muted">
+                            Adjuntar por WhatsApp (opcional)
+                        </label>
+                        <select name="media" id="mediaSelect" class="form-select form-select-sm d-inline-block w-auto">
+                            <option value="">Sin adjunto</option>
+                        </select>
+                    </div>
                     <button type="submit" class="btn btn-success">
                         <i class="bi bi-send"></i> Enviar Todas
                     </button>
@@ -138,6 +146,32 @@
 
 @push('scripts')
 <script>
+/* === RUTAS (las arma Laravel: sirven igual en el PC y en el servidor) === */
+const urls = {
+    guests: "{{ route('sendInvitations.getGuestsByEvent', ['event_id' => '__ID__']) }}",
+    send: "{{ route('sendInvitations.store') }}",
+    sendWhatsApp: "{{ route('send.whatsapp') }}",
+    qr: "{{ route('whatsapp.qr') }}",
+    media: "{{ route('whatsapp.media') }}",
+    logout: "{{ route('whatsapp.logout') }}",
+};
+const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+const jsonHeaders = { 'Accept': 'application/json' };
+
+/* Resumen que se muestra al terminar un envío */
+function resumenEnvio(data) {
+    let html = '';
+    if (data.queued) {
+        html += `<p><b>En cola de WhatsApp:</b> ${data.queued}</p>
+                 <p class="small text-muted">Salen una por una, con pausa entre mensajes. Pulsa <b>Consultar</b> para ver el avance.</p>`;
+    }
+    if (data.sent || data.failed) {
+        html += `<p><b>Enviadas correctamente:</b> ${data.sent}</p>
+                 <p><b>Fallidas:</b> ${data.failed}</p>`;
+    }
+    return html || `<p>${data.message ?? 'No había nada por enviar.'}</p>`;
+}
+
 /* === CONSULTAR INVITACIONES === */
 document.getElementById('loadInvitations').addEventListener('click', async () => {
     const eventId = document.getElementById('event_id').value;
@@ -155,7 +189,7 @@ document.getElementById('loadInvitations').addEventListener('click', async () =>
         Cargando invitaciones... <div class="spinner-border spinner-border-sm text-primary ms-2"></div></td></tr>`;
 
     try {
-        const res = await fetch(`/send-invitations/event/${eventId}/guests`);
+        const res = await fetch(urls.guests.replace('__ID__', eventId), { headers: jsonHeaders });
         const data = await res.json();
         list.innerHTML = '';
 
@@ -213,23 +247,16 @@ document.getElementById('sendAllForm').addEventListener('submit', async (e) => {
     });
 
     try {
-        const endpoint =
-            channel === 'whatsapp'
-                ? '/send-invitations/whatsapp'
-                : '/send-invitations/send';
+        const endpoint = channel === 'whatsapp' ? urls.sendWhatsApp : urls.send;
 
-        const res = await fetch(endpoint, { method: 'POST', body: formData });
+        const res = await fetch(endpoint, { method: 'POST', body: formData, headers: jsonHeaders });
         const data = await res.json();
 
         if (data.success) {
             Swal.fire({
                 icon: 'success',
                 title: '✅ Proceso completado',
-                html: `
-                    <p><b>Enviadas correctamente:</b> ${data.sent}</p>
-                    <p><b>Fallidas:</b> ${data.failed}</p>
-                    <p><b>Total procesadas:</b> ${data.processed ?? data.sent + data.failed}</p>
-                `,
+                html: resumenEnvio(data),
             }).then(() => document.getElementById('loadInvitations').click());
         } else {
             Swal.fire('Error', data.message || 'Hubo un problema en el envío.', 'error');
@@ -244,6 +271,7 @@ document.getElementById('resendFailedForm').addEventListener('submit', async (e)
     e.preventDefault();
     const form = e.target;
     const formData = new FormData(form);
+    formData.set('media', document.getElementById('mediaSelect').value);
 
     Swal.fire({
         title: 'Reenviando invitaciones fallidas...',
@@ -253,18 +281,14 @@ document.getElementById('resendFailedForm').addEventListener('submit', async (e)
     });
 
     try {
-        const res = await fetch('/send-invitations/send', { method: 'POST', body: formData });
+        const res = await fetch(urls.send, { method: 'POST', body: formData, headers: jsonHeaders });
         const data = await res.json();
 
         if (data.success) {
             Swal.fire({
                 icon: 'success',
                 title: '✅ Reenvío completado',
-                html: `
-                    <p><b>Enviadas correctamente:</b> ${data.sent}</p>
-                    <p><b>Fallidas:</b> ${data.failed}</p>
-                    <p><b>Total procesadas:</b> ${data.processed}</p>
-                `,
+                html: resumenEnvio(data),
             }).then(() => document.getElementById('loadInvitations').click());
         } else {
             Swal.fire('Error', data.message || 'No se pudieron reenviar las invitaciones.', 'error');
@@ -274,7 +298,7 @@ document.getElementById('resendFailedForm').addEventListener('submit', async (e)
     }
 });
 
-/* === CONEXIÓN WHATSAPP (API local Node.js) === */
+/* === CONEXIÓN WHATSAPP (pasa por Laravel, que habla con el API de WhatsApp) === */
 const qrContainer = document.getElementById('qrContainer');
 const whatsappStatus = document.getElementById('whatsapp-status');
 const modalWhatsapp = document.getElementById('modalWhatsapp');
@@ -299,7 +323,7 @@ function startCountdown() {
 
 async function loadQRCode(auto = false) {
     try {
-        const response = await fetch("http://localhost:3000/qr");
+        const response = await fetch(urls.qr, { headers: jsonHeaders });
         const data = await response.json();
 
         if (data.connected) {
@@ -320,7 +344,7 @@ async function loadQRCode(auto = false) {
                 <p id="qrCountdown" class="text-muted small mt-2"></p>`;
             startCountdown();
         } else {
-            qrContainer.innerHTML = `<div class="text-muted small">Esperando QR del servidor...</div>`;
+            qrContainer.innerHTML = `<div class="text-muted small">${data.message ?? 'Esperando QR del servidor...'}</div>`;
         }
 
         localStorage.setItem('whatsapp_connected', 'false');
@@ -332,7 +356,7 @@ async function loadQRCode(auto = false) {
         }
 
     } catch (err) {
-        qrContainer.innerHTML = `<div class="text-danger">❌ Error al conectar con el servicio Node.js.</div>`;
+        qrContainer.innerHTML = `<div class="text-danger">❌ Error al conectar con el servicio de WhatsApp.</div>`;
         localStorage.setItem('whatsapp_connected', 'false');
         whatsappStatus.innerText = '🔴 Sin conexión';
         whatsappStatus.className = 'text-muted small';
@@ -356,11 +380,29 @@ modalWhatsapp.addEventListener('hidden.bs.modal', () => {
 // ✅ Verificar conexión automáticamente al cargar la vista
 document.addEventListener('DOMContentLoaded', () => {
     checkWhatsAppConnection();
+    loadMediaOptions();
 });
+
+/* Llena la lista de adjuntos con los archivos de la carpeta de medios del API */
+async function loadMediaOptions() {
+    const select = document.getElementById('mediaSelect');
+    try {
+        const response = await fetch(urls.media, { headers: jsonHeaders });
+        const data = await response.json();
+        (data.files ?? []).forEach((file) => {
+            const option = document.createElement('option');
+            option.value = file.name;
+            option.textContent = `🎬 ${file.name} (${file.sizeMB} MB)`;
+            select.appendChild(option);
+        });
+    } catch (error) {
+        // Sin la lista se puede enviar igual, solo texto.
+    }
+}
 
 async function checkWhatsAppConnection() {
     try {
-        const response = await fetch("http://localhost:3000/qr");
+        const response = await fetch(urls.qr, { headers: jsonHeaders });
         const data = await response.json();
 
         if (data.connected) {
@@ -413,7 +455,10 @@ connectBtn.addEventListener('click', async () => {
 
         if (result.isConfirmed) {
             try {
-                const response = await fetch("http://localhost:3000/logout");
+                const response = await fetch(urls.logout, {
+                    method: 'POST',
+                    headers: { ...jsonHeaders, 'X-CSRF-TOKEN': csrfToken },
+                });
                 const data = await response.json();
 
                 if (data.success) {
@@ -428,7 +473,7 @@ connectBtn.addEventListener('click', async () => {
                     Swal.fire('Error', data.message || 'No se pudo cerrar la sesión.', 'error');
                 }
             } catch (err) {
-                Swal.fire('Error', 'No se pudo contactar con el servicio Node.js.', 'error');
+                Swal.fire('Error', 'No se pudo contactar con el servicio de WhatsApp.', 'error');
             }
         }
     }

@@ -2,18 +2,22 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SendWhatsAppInvitation;
 use App\Models\Event;
 use App\Models\Guest;
 use App\Models\SendInvitation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Throwable;
-use Illuminate\Support\Facades\Http;
 
 class SendInvitationController extends Controller
 {
+    /**
+     * Validación del adjunto: solo el nombre de un archivo de la carpeta de
+     * medios del API de WhatsApp (sin rutas). El API revisa que exista.
+     */
+    private const MEDIA_RULES = ['nullable', 'string', 'max:150', 'not_regex:#[/\\\\]#'];
+
     /**
      * Mostrar vista principal (lista de eventos / UI).
      */
@@ -42,16 +46,16 @@ class SendInvitationController extends Controller
                     ->first();
 
                 return [
-                    'guest_id'   => $g->id,
+                    'guest_id' => $g->id,
                     'guest_name' => $g->name,
-                    'email'      => $g->email,
-                    'phone'      => $g->phone,
-                    'invite_code'=> $g->invite_code,
-                    'rsvp'       => $g->rsvp ? $g->rsvp->status : null,
+                    'email' => $g->email,
+                    'phone' => $g->phone,
+                    'invite_code' => $g->invite_code,
+                    'rsvp' => $g->rsvp ? $g->rsvp->status : null,
                     'invitation' => $inv ? [
-                        'id'      => $inv->id,
+                        'id' => $inv->id,
                         'channel' => $inv->channel,
-                        'status'  => $inv->status,
+                        'status' => $inv->status,
                         'message' => $inv->message,
                         'updated_at' => $inv->updated_at ? $inv->updated_at->toDateTimeString() : null,
                     ] : null,
@@ -68,21 +72,28 @@ class SendInvitationController extends Controller
      * - channel (email|whatsapp|both)
      * - guest_ids (optional) array -> lista específica de invitados
      * - resend_failed (optional boolean) -> reenviar sólo fallidas
+     * - media (optional) -> archivo de la carpeta de medios del API de WhatsApp
+     *
+     * El correo sale en la misma petición. WhatsApp va a la cola: cada invitado
+     * es un trabajo aparte, con pausa entre uno y otro.
      *
      * Ruta esperada: POST /send-invitations/send
      */
     public function store(Request $request)
     {
         $data = $request->validate([
-            'event_id'     => 'required|exists:ev_events,id',
-            'channel'      => 'required|in:email,whatsapp,both',
-            'guest_ids'    => 'sometimes|array',
-            'guest_ids.*'  => 'integer|exists:ev_guests,id',
-            'resend_failed'=> 'sometimes|boolean',
+            'event_id' => 'required|exists:ev_events,id',
+            'channel' => 'required|in:email,whatsapp,both',
+            'guest_ids' => 'sometimes|array',
+            'guest_ids.*' => 'integer|exists:ev_guests,id',
+            'resend_failed' => 'sometimes|boolean',
+            'media' => self::MEDIA_RULES,
         ]);
 
         $event = Event::findOrFail($data['event_id']);
         $channel = $data['channel'];
+        $porCorreo = in_array($channel, ['email', 'both'], true);
+        $porWhatsApp = in_array($channel, ['whatsapp', 'both'], true);
 
         $guestsQuery = Guest::where('event_id', $event->id);
 
@@ -102,6 +113,8 @@ class SendInvitationController extends Controller
                     'message' => 'No hay invitaciones fallidas para reenviar.',
                     'sent' => 0,
                     'failed' => 0,
+                    'queued' => 0,
+                    'processed' => 0,
                 ]);
             }
 
@@ -111,175 +124,172 @@ class SendInvitationController extends Controller
         $guests = $guestsQuery->get();
         $sentCount = 0;
         $failedCount = 0;
-        $createdCount = 0;
+        $queuedCount = 0;
 
-        DB::beginTransaction();
         try {
-            foreach ($guests as $guest) {
-                $baseMessage = "Hola {$guest->name},\nEstás invitado al evento \"{$event->title}\" el día {$event->event_date->format('d/m/Y H:i')}.\nVerifica tu invitación: " . url('/invitations/'.$guest->invite_code);
+            // 📧 Correo: se envía en esta misma petición
+            if ($porCorreo) {
+                foreach ($guests as $guest) {
+                    $baseMessage = "Hola {$guest->name},\nEstás invitado al evento \"{$event->title}\" el día {$event->event_date->format('d/m/Y H:i')}.\nVerifica tu invitación: "
+                        . route('invitations.show', ['code' => $guest->invite_code]);
 
-                $invitation = SendInvitation::updateOrCreate(
-                    [
-                        'event_id' => $event->id,
-                        'guest_id' => $guest->id,
-                    ],
-                    [
-                        'channel' => $channel,
-                        'status'  => SendInvitation::STATUS_PENDING,
-                        'message' => $baseMessage,
-                    ]
-                );
+                    $status = SendInvitation::STATUS_SENT;
 
-                $overallStatus = SendInvitation::STATUS_SENT;
-
-                // Email
-                if ($channel === 'email' || $channel === 'both') {
                     if (!empty($guest->email)) {
                         try {
                             Mail::raw($baseMessage, function ($m) use ($guest, $event) {
                                 $m->to($guest->email)
-                                ->subject("Invitación: {$event->title}");
+                                    ->subject("Invitación: {$event->title}");
                             });
                         } catch (Throwable $e) {
-                            $overallStatus = SendInvitation::STATUS_FAILED;
+                            $status = SendInvitation::STATUS_FAILED;
                         }
                     } else {
-                        $overallStatus = SendInvitation::STATUS_FAILED;
+                        $status = SendInvitation::STATUS_FAILED;
+                    }
+
+                    SendInvitation::updateOrCreate(
+                        [
+                            'event_id' => $event->id,
+                            'guest_id' => $guest->id,
+                        ],
+                        [
+                            'channel' => $channel,
+                            'status' => $status,
+                            'message' => $baseMessage,
+                        ]
+                    );
+
+                    if ($status === SendInvitation::STATUS_SENT) {
+                        $sentCount++;
+                    } else {
+                        $failedCount++;
                     }
                 }
-
-                $invitation->status = $overallStatus;
-                $invitation->save();
-
-                if ($overallStatus === SendInvitation::STATUS_SENT) {
-                    $sentCount++;
-                } else {
-                    $failedCount++;
-                }
-
-                $createdCount++;
             }
 
-            DB::commit();
-
-            // ✅ Si el canal incluye WhatsApp, dispara el envío real
-            if ($channel === 'whatsapp' || $channel === 'both') {
-                $this->sendAllWhatsApp($request);
+            // 💬 WhatsApp: se encola (el estado pasa a "sent" o "failed" cuando sale cada mensaje)
+            if ($porWhatsApp) {
+                $queuedCount = $this->queueWhatsApp($event, $guests, $data['media'] ?? null);
             }
 
             return response()->json([
                 'success' => true,
-                'message' => "Proceso finalizado",
+                'message' => 'Proceso finalizado',
                 'sent' => $sentCount,
                 'failed' => $failedCount,
-                'processed' => $createdCount,
+                'queued' => $queuedCount,
+                'processed' => $guests->count(),
             ]);
         } catch (Throwable $e) {
-            DB::rollBack();
             return response()->json([
                 'success' => false,
-                'message' => "Error procesando invitaciones: " . $e->getMessage(),
+                'message' => 'Error procesando invitaciones: ' . $e->getMessage(),
             ], 500);
         }
     }
 
     /**
-     * Enviar todas las invitaciones por WhatsApp
+     * Enviar todas las invitaciones por WhatsApp.
+     *
+     * Encola a los invitados con teléfono que aún no la han recibido.
+     * Ruta esperada: POST /send-invitations/whatsapp
      */
     public function sendAllWhatsApp(Request $request)
     {
-        \Log::info('>>> Entrando a sendAllWhatsApp', ['event_id' => $request->input('event_id')]);
+        $data = $request->validate([
+            'event_id' => 'required|exists:ev_events,id',
+            'media' => self::MEDIA_RULES,
+        ]);
 
-        $eventId = $request->input('event_id');
-        $event = Event::findOrFail($eventId);
+        $event = Event::findOrFail($data['event_id']);
 
-        // 🔹 Traer invitados con número válido
-        $guests = Guest::where('event_id', $eventId)
+        // 🔹 No repetir a quien ya le llegó ni a quien sigue en cola
+        //    (un "pending" de más de 3 horas se considera perdido y se vuelve a encolar)
+        $excludedIds = SendInvitation::where('event_id', $event->id)
+            ->where('channel', SendInvitation::CHANNEL_WHATSAPP)
+            ->where(function ($query) {
+                $query->where('status', SendInvitation::STATUS_SENT)
+                    ->orWhere(function ($query) {
+                        $query->where('status', SendInvitation::STATUS_PENDING)
+                            ->where('updated_at', '>=', now()->subHours(3));
+                    });
+            })
+            ->pluck('guest_id')
+            ->toArray();
+
+        // 🔹 Traer solo invitados con teléfono
+        $guests = Guest::where('event_id', $event->id)
             ->whereNotNull('phone')
+            ->where('phone', '!=', '')
+            ->when(!empty($excludedIds), function ($query) use ($excludedIds) {
+                $query->whereNotIn('id', $excludedIds);
+            })
             ->get();
 
         if ($guests->isEmpty()) {
-            return response()->json(['error' => 'No hay invitados con número de teléfono.'], 400);
+            return response()->json([
+                'success' => true,
+                'message' => 'No hay invitados pendientes por enviar (ya fueron enviados o están en cola).',
+                'sent' => 0,
+                'failed' => 0,
+                'queued' => 0,
+                'processed' => 0,
+            ]);
         }
 
-        $sent = 0;
-        $failed = 0;
-        $baseUrl = 'http://localhost:3000/send';
-
-        foreach ($guests as $guest) {
-            try {
-                \Log::info('>>> Id invitado:', ['code' => $guest->invite_code]);
-
-                // URL personalizada de confirmación
-                $confirmationUrl = "https://devjgomez.com/eventos-app/invitations/{$guest->invite_code}";
-                \Log::info('>>> enviando url invitacion', ['url' => $confirmationUrl]);
-
-                // Procesar nombres de acompañantes
-                $names = [$guest->name];
-                if (!empty($guest->companions_names)) {
-                    $companionsArray = array_map('trim', explode('|', $guest->companions_names));
-                    $names = array_merge($names, $companionsArray);
-                }
-
-                // Formatear con comas y "y" antes del último
-                if (count($names) > 1) {
-                    $last = array_pop($names);
-                    $fullNames = implode(', ', $names) . ' y ' . $last;
-                } else {
-                    $fullNames = $names[0];
-                }
-
-                // Reemplazar variables dinámicas
-                $msg = str_replace(
-                    ['{{NOMBRES_COMPLETOS}}', '{{URL}}'],
-                    [$fullNames, $confirmationUrl],
-                    $event->description
-                );
-
-                $phone = preg_replace('/\D/', '', $guest->phone);
-
-                if (strlen($phone) === 10) {
-                    $phone = '57' . $phone;
-                }
-
-                $response = Http::asJson()->post($baseUrl, [
-                    'phone' => $phone,
-                    'message' => $msg
-                ]);
-
-                $status = $response->ok() ? 'sent' : 'failed';
-                if ($status === 'sent') $sent++; else $failed++;
-
-                SendInvitation::updateOrCreate(
-                    ['event_id' => $eventId, 'guest_id' => $guest->id],
-                    [
-                        'channel' => 'whatsapp',
-                        'status' => $status,
-                        'message' => $msg
-                    ]
-                );
-
-            } catch (\Throwable $th) {
-                \Log::error('Error enviando mensaje WhatsApp', [
-                    'guest' => $guest->id,
-                    'error' => $th->getMessage()
-                ]);
-                $failed++;
-                SendInvitation::updateOrCreate(
-                    ['event_id' => $eventId, 'guest_id' => $guest->id],
-                    [
-                        'channel' => 'whatsapp',
-                        'status' => 'failed',
-                        'message' => $th->getMessage()
-                    ]
-                );
-            }
+        try {
+            $queued = $this->queueWhatsApp($event, $guests, $data['media'] ?? null);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No se pudieron encolar las invitaciones: ' . $e->getMessage(),
+            ], 500);
         }
 
         return response()->json([
             'success' => true,
-            'sent' => $sent,
-            'failed' => $failed
+            'message' => "{$queued} invitaciones en cola de WhatsApp.",
+            'sent' => 0,
+            'failed' => 0,
+            'queued' => $queued,
+            'processed' => $queued,
         ]);
     }
+
+    /**
+     * Encola un trabajo de WhatsApp por invitado, separados por una pausa.
+     * Devuelve cuántos quedaron en cola (los que no tienen teléfono se omiten).
+     */
+    private function queueWhatsApp(Event $event, $guests, ?string $media): int
+    {
+        $pause = max(5, (int) config('services.whatsapp.gap_seconds', 20));
+        $delay = 0;
+        $queued = 0;
+
+        foreach ($guests as $guest) {
+            if (SendWhatsAppInvitation::normalizePhone($guest->phone) === '') {
+                continue;
+            }
+
+            SendInvitation::updateOrCreate(
+                ['event_id' => $event->id, 'guest_id' => $guest->id],
+                [
+                    'channel' => SendInvitation::CHANNEL_WHATSAPP,
+                    'status' => SendInvitation::STATUS_PENDING,
+                    'message' => 'En cola de envío por WhatsApp',
+                ]
+            );
+
+            SendWhatsAppInvitation::dispatch($event->id, $guest->id, $media)
+                ->delay(now()->addSeconds($delay));
+
+            // Pausa variable entre mensajes: evita una ráfaga desde el mismo número
+            $delay += $pause + random_int(0, 10);
+            $queued++;
+        }
+
+        return $queued;
+    }
+
 }

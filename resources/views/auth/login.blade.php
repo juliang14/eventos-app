@@ -65,12 +65,14 @@
                     </div>
                 </div>
 
+                @if (Route::has('register'))
                 <div class="text-center mt-3">
                     <small class="text-muted">
                         ¿No tienes cuenta?
                         <a href="{{ route('register') }}" class="text-decoration-none">Regístrate aquí</a>
                     </small>
                 </div>
+                @endif
             </div>
         </div>
     </div>

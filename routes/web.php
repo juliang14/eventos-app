@@ -13,11 +13,11 @@ use App\Http\Middleware\AdminMiddleware;
 |--------------------------------------------------------------------------
 | Configuración de prefijo dinámico
 |--------------------------------------------------------------------------
-| Si estás en producción (Hostinger), las rutas se sirven desde /eventos-app.
-| En local, el prefijo será vacío para mantener las rutas limpias.
+| Con dominio o subdominio propio (eventos.devjgomez.com) el prefijo va vacío.
+| Solo se llena APP_ROUTE_PREFIX si la app se sirve dentro de una carpeta.
 |--------------------------------------------------------------------------
 */
-$prefix = app()->environment('production') ? 'eventos-app' : '';
+$prefix = config('app.route_prefix', '');
 
 /*
 |--------------------------------------------------------------------------
@@ -65,6 +65,12 @@ Route::prefix($prefix)->group(function () {
 
         // WhatsApp Web
         Route::post('/send-invitations/whatsapp', [SendInvitationController::class, 'sendAllWhatsApp'])->name('send.whatsapp');
+
+        // Puente hacia el API de WhatsApp: el navegador no llega al servicio
+        // (está en la red interna), así que el QR y la sesión pasan por Laravel.
+        Route::get('/whatsapp/qr', [WhatsAppController::class, 'qr'])->name('whatsapp.qr');
+        Route::get('/whatsapp/media', [WhatsAppController::class, 'media'])->name('whatsapp.media');
+        Route::post('/whatsapp/logout', [WhatsAppController::class, 'logout'])->name('whatsapp.logout');
     });
 
     /*

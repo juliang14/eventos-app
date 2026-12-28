@@ -35,4 +35,24 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | API de WhatsApp (whatsapp-service)
+    |--------------------------------------------------------------------------
+    |
+    | url: dirección del servicio. En el servidor es http://whatsapp:3000
+    |      (red interna de Docker); en el PC, http://127.0.0.1:3000.
+    | key: la misma NODE_API_KEY del servicio (32+ caracteres).
+    | gap_seconds: pausa entre un mensaje y el siguiente al enviar en cola.
+    | timeout: segundos de espera por envío (un video tarda más que un texto).
+    |
+    */
+
+    'whatsapp' => [
+        'url' => rtrim((string) env('WHATSAPP_URL', 'http://127.0.0.1:3000'), '/'),
+        'key' => env('WHATSAPP_API_KEY'),
+        'gap_seconds' => (int) env('WHATSAPP_GAP_SECONDS', 20),
+        'timeout' => (int) env('WHATSAPP_TIMEOUT', 150),
+    ],
+
 ];

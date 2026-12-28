@@ -1,0 +1,81 @@
+# eventos-app en el servidor casero.
+# Nombre fijo del proyecto: los volúmenes quedan como eventos_db y eventos_storage
+# sin importar la carpeta desde la que despliegue el runner.
+name: eventos
+
+x-app: &app
+  build: .
+  image: eventos-app
+  restart: unless-stopped
+  env_file: .env
+  volumes:
+    # Imágenes de regalos y demás archivos subidos
+    - storage:/var/www/app/storage/app
+
+services:
+  web:
+    <<: *app
+    container_name: eventos-web
+    environment:
+      ROL: web
+    ports:
+      # Solo en 127.0.0.1: lo publica el túnel de Cloudflare, no el router.
+      - "127.0.0.1:${PUERTO:-8083}:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost/up"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+    networks: [interna, salida, whatsapp]
+
+  # Trabajador de la cola: envía las invitaciones de WhatsApp una por una.
+  cola:
+    <<: *app
+    container_name: eventos-cola
+    environment:
+      ROL: cola
+    command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=1", "--timeout=200", "--max-time=3600"]
+    stop_grace_period: 210s
+    depends_on:
+      web:
+        condition: service_healthy
+    networks: [interna, whatsapp]
+
+  db:
+    image: mysql:8.4
+    container_name: eventos-db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      TZ: America/Bogota
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks: [interna]
+
+volumes:
+  db:
+  storage:
+
+networks:
+  # Web, cola y base: sin salida a internet. MySQL nunca se expone.
+  interna:
+    internal: true
+  # Solo la web: necesaria para publicar el puerto en 127.0.0.1.
+  salida:
+  # Red del API de WhatsApp (contenedor "whatsapp"). La crea el workflow.
+  whatsapp:
+    external: true
+    name: whatsapp_red
