@@ -76,7 +76,8 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'locale' => env('APP_LOCALE', 'en'),
+    // Español por defecto (mensajes de inicio de sesión en lang/es). El resto cae a inglés.
+    'locale' => env('APP_LOCALE', 'es'),
 
     'fallback_locale' => env('APP_FALLBACK_LOCALE', 'en'),
 
