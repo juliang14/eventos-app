@@ -1127,6 +1127,96 @@ a:focus-visible,
     outline-offset: 2px;
 }
 
+/* ---------- Programa del evento: uno o varios momentos ---------- */
+
+.fecha-evento { max-width: 14rem; }
+
+.momento {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 9.5rem auto;
+    gap: .65rem .75rem;
+    align-items: end;
+    margin-bottom: .65rem;
+    padding: .9rem;
+    background: var(--cielo-claro);
+    border: 1px solid var(--linea);
+    border-radius: var(--bs-border-radius);
+}
+
+.momento .form-label { margin-bottom: .25rem; font-size: .85rem; }
+.momento__campo { min-width: 0; }
+.momento__campo--nombre { grid-column: 1; }
+.momento__campo--hora { grid-column: 2; }
+.momento .quitarMomento { grid-column: 3; height: 2.375rem; }
+.momento__campo--lugar,
+.momento__campo--direccion,
+.momento__dia { grid-column: 1 / -1; }
+.momento__opcional { color: var(--texto-suave); font-weight: 400; }
+
+.momento__enlace {
+    padding: 0;
+    color: var(--tinta);
+    font-size: .85rem;
+    text-decoration: underline;
+    background: none;
+    border: 0;
+}
+
+.momento__enlace:hover { color: var(--rosa-texto); }
+
+.momento__otro-dia {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .5rem .9rem;
+}
+
+.momento__otro-dia .form-label { display: block; }
+.momento__otro-dia .form-control { width: 12rem; }
+.momento__otro-dia .momento__enlace { padding-bottom: .55rem; }
+
+/* Un solo momento: se ve como un formulario corriente (hora, lugar y dirección) */
+#listaMomentos.solo .momento {
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+    margin-bottom: .75rem;
+    padding: 0;
+    background: none;
+    border: 0;
+}
+
+#listaMomentos.solo .momento .form-label { margin-bottom: .5rem; font-size: inherit; }
+#listaMomentos.solo .momento__campo--nombre,
+#listaMomentos.solo .quitarMomento,
+#listaMomentos.solo .momento__dia { display: none; }
+#listaMomentos.solo .momento__campo--hora { grid-column: 1; }
+#listaMomentos.solo .momento__campo--lugar { grid-column: 2; }
+#listaMomentos.solo .momento__campo--direccion { grid-column: 1 / -1; }
+
+/* El programa dentro de la tarjeta de un evento */
+.evento__programa {
+    margin: .15rem 0 .1rem;
+    padding: 0 0 0 1.35rem;
+    color: var(--texto-suave);
+    font-size: .92rem;
+    list-style: none;
+}
+
+.evento__programa strong { color: var(--texto); font-weight: 600; }
+
+@media (max-width: 575.98px) {
+    .fecha-evento { max-width: none; }
+    .momento,
+    #listaMomentos.solo .momento { grid-template-columns: minmax(0, 1fr) auto; }
+    .momento__campo--nombre,
+    .momento__campo--lugar,
+    .momento__campo--direccion,
+    #listaMomentos.solo .momento__campo--hora,
+    #listaMomentos.solo .momento__campo--lugar { grid-column: 1 / -1; }
+    .momento__campo--hora { grid-column: 1; }
+    .momento .quitarMomento { grid-column: 2; }
+    .momento__otro-dia .form-control { width: 100%; }
+}
+
 @media (max-width: 991.98px) {
     .barra .navbar-collapse { padding-top: .6rem; }
     .barra .navbar-toggler { margin-left: .5rem; }

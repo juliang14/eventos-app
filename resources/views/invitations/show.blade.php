@@ -48,6 +48,40 @@
             margin-right: 6px;
         }
 
+        /* Programa: cada momento con su hora, su lugar y el enlace al mapa */
+        .event-info .program {
+            list-style: none;
+            margin: 12px 0 0;
+            padding: 0;
+            text-align: left;
+        }
+
+        .event-info .program li {
+            display: flex;
+            gap: 12px;
+            padding: 10px 0;
+            border-top: 1px solid #dfeaf6;
+        }
+
+        .event-info .program-time {
+            flex: 0 0 5.2rem;
+            font-weight: 700;
+            color: #004080;
+        }
+
+        .event-info .program-body { min-width: 0; }
+        .event-info .program-day { color: #5b6b80; }
+        .event-info .program-address { display: block; color: #5b6b80; }
+
+        .event-info .map-link {
+            display: inline-block;
+            margin-top: 4px;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+        .event-info .map-link:hover { text-decoration: underline; }
+
         .description {
             font-size: 1rem;
             color: #4a4a4a;
@@ -241,16 +275,54 @@
         <div class="card-body p-4">
 
             <div class="event-info">
-                <table class="w-100">
-                    <tr>
-                        <td><i class="bi bi-calendar-event"></i> <strong>Fecha:</strong></td>
-                        <td><strong>{{ \Carbon\Carbon::parse($event->event_date)->format('d/m/Y h:i A') }}</strong></td>
-                    </tr>
-                    <tr>
-                        <td><i class="bi bi-geo-alt"></i> <strong>Lugar:</strong></td>
-                        <td>{{ $event->location }}</td>
-                    </tr>
-                </table>
+                @if ($event->tienePrograma())
+                    {{-- Varios momentos (por ejemplo, ceremonia y recepción): cada uno con su hora y su lugar --}}
+                    <div><i class="bi bi-calendar-event"></i> <strong>{{ ucfirst($event->fechaLarga()) }}</strong></div>
+                    <ul class="program">
+                        @foreach ($event->moments as $momento)
+                            <li>
+                                <div class="program-time">{{ $momento->horaCorta() }}</div>
+                                <div class="program-body">
+                                    <strong>{{ $momento->name }}</strong>
+                                    @if ($momento->starts_at->format('Y-m-d') !== $event->event_date->format('Y-m-d'))
+                                        <span class="program-day">· {{ $momento->starts_at->translatedFormat('l j \d\e F') }}</span>
+                                    @endif
+                                    @if ($momento->place)
+                                        <div>{{ $momento->place }}</div>
+                                    @endif
+                                    @if ($momento->address)
+                                        <span class="program-address">{{ $momento->address }}</span>
+                                    @endif
+                                    @if ($momento->mapUrl())
+                                        <a class="map-link" href="{{ $momento->mapUrl() }}" target="_blank" rel="noopener">
+                                            <i class="bi bi-geo-alt"></i>Cómo llegar
+                                        </a>
+                                    @endif
+                                </div>
+                            </li>
+                        @endforeach
+                    </ul>
+                @else
+                    @php $momento = $event->moments->first(); @endphp
+                    <table class="w-100">
+                        <tr>
+                            <td><i class="bi bi-calendar-event"></i> <strong>Fecha:</strong></td>
+                            <td><strong>{{ \Carbon\Carbon::parse($event->event_date)->format('d/m/Y h:i A') }}</strong></td>
+                        </tr>
+                        <tr>
+                            <td><i class="bi bi-geo-alt"></i> <strong>Lugar:</strong></td>
+                            <td>
+                                {{ $event->location }}
+                                @if ($momento?->address)
+                                    <span class="program-address">{{ $momento->address }}</span>
+                                @endif
+                                @if ($momento?->mapUrl())
+                                    <a class="map-link" href="{{ $momento->mapUrl() }}" target="_blank" rel="noopener">Cómo llegar</a>
+                                @endif
+                            </td>
+                        </tr>
+                    </table>
+                @endif
             </div>
 
             {{-- 💬 Mensaje dinámico según estado --}}

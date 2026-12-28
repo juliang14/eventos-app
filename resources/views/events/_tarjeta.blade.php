@@ -16,9 +16,24 @@
 
     <div class="evento__cuerpo">
         <h3 class="evento__titulo">{{ $event->title }}</h3>
-        <p class="evento__dato"><i class="bi bi-clock"></i>{{ ucfirst($fecha->translatedFormat('l j \d\e F, g:i a')) }}</p>
-        @if ($event->location)
-            <p class="evento__dato"><i class="bi bi-geo-alt"></i>{{ $event->location }}</p>
+        @if ($event->tienePrograma())
+            {{-- Varios momentos: el día y, debajo, cada uno con su hora y su lugar --}}
+            <p class="evento__dato"><i class="bi bi-calendar-event"></i>{{ ucfirst($fecha->translatedFormat('l j \d\e F')) }}</p>
+            <ul class="evento__programa">
+                @foreach ($event->moments as $momento)
+                    <li>
+                        <strong>{{ $momento->horaCorta() }}</strong> {{ $momento->name }}@if ($momento->place) · {{ $momento->place }}@endif
+                        @if ($momento->starts_at->format('Y-m-d') !== $fecha->format('Y-m-d'))
+                            ({{ $momento->starts_at->translatedFormat('l j \d\e F') }})
+                        @endif
+                    </li>
+                @endforeach
+            </ul>
+        @else
+            <p class="evento__dato"><i class="bi bi-clock"></i>{{ ucfirst($fecha->translatedFormat('l j \d\e F, g:i a')) }}</p>
+            @if ($event->location)
+                <p class="evento__dato"><i class="bi bi-geo-alt"></i>{{ $event->location }}</p>
+            @endif
         @endif
         <p class="evento__dato">
             <i class="bi bi-person-hearts"></i>

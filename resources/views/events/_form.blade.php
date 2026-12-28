@@ -3,7 +3,7 @@
     Recibe: $event (null al crear) y $boton (texto del botón principal).
 --}}
 @php
-    $fechaInicial = old('event_date', $event?->event_date?->format('Y-m-d\TH:i'));
+    $diaInicial = old('event_day', $event?->event_date?->format('Y-m-d'));
     $modoRegalos = old('gift_mode', $event?->gift_mode ?? \App\Models\Event::GIFTS_LIST);
     $opcionesRegalos = [
         'gifts' => ['bi-gift', 'Lista de regalos', 'Cada invitado aparta un regalo de tu lista.'],
@@ -17,6 +17,7 @@
         ['FECHA', 'bi-calendar-event', 'Fecha', 'El día, escrito completo'],
         ['HORA', 'bi-clock', 'Hora', 'La hora de inicio'],
         ['LUGAR', 'bi-geo-alt', 'Lugar', 'El lugar del evento'],
+        ['PROGRAMA', 'bi-list-ul', 'Programa', 'Todos los momentos, cada uno con su hora y su lugar'],
         ['URL', 'bi-link-45deg', 'Enlace', 'El enlace personal para confirmar'],
         ['ANFITRION', 'bi-person-heart', 'Anfitrión', 'El anfitrión que invita a ese invitado'],
         ['ANFITRIONES', 'bi-people', 'Anfitriones', 'Todos los anfitriones del evento'],
@@ -26,6 +27,27 @@
     if (count($anfitriones) === 0) {
         $anfitriones = [['id' => null, 'name' => '']];
     }
+    // Programa: lo que venía escrito (si hubo un error), los momentos guardados o, al crear, uno solo
+    $momentoVacio = ['id' => null, 'name' => \App\Models\Moment::DEFAULT_NAME, 'time' => '', 'date' => '', 'place' => '', 'address' => ''];
+    $momentos = old('moments');
+    if ($momentos === null) {
+        $momentos = $event?->moments?->map(fn ($m) => [
+            'id' => $m->id,
+            'name' => $m->name,
+            'time' => $m->starts_at?->format('H:i'),
+            'date' => $m->starts_at && $m->starts_at->format('Y-m-d') !== $diaInicial ? $m->starts_at->format('Y-m-d') : '',
+            'place' => $m->place,
+            'address' => $m->address,
+        ])->all() ?? [];
+        // Evento guardado sin programa: su fecha y su lugar hacen de único momento
+        if ($momentos === [] && $event !== null) {
+            $momentos = [array_merge($momentoVacio, ['time' => $event->event_date?->format('H:i'), 'place' => $event->location])];
+        }
+    }
+    if (count($momentos) === 0) {
+        $momentos = [$momentoVacio];
+    }
+    $siguienteMomento = max(array_map('intval', array_keys($momentos))) + 1;
 @endphp
 
 <div class="row g-4">
@@ -49,20 +71,32 @@
                            value="{{ old('title', $event?->title) }}" placeholder="Baby shower de Martina">
                 </div>
 
-                <div class="row g-3 mb-4">
-                    <div class="col-md-6">
-                        <label for="event_date" class="form-label">Fecha y hora</label>
-                        <input type="datetime-local" id="event_date" name="event_date" required
-                               class="form-control @error('event_date') is-invalid @enderror"
-                               value="{{ $fechaInicial }}">
-                    </div>
-                    <div class="col-md-6">
-                        <label for="location" class="form-label">Lugar</label>
-                        <input type="text" id="location" name="location" maxlength="255" required
-                               class="form-control @error('location') is-invalid @enderror"
-                               value="{{ old('location', $event?->location) }}" placeholder="Salón comunal, Bogotá">
-                    </div>
+                <div class="mb-3">
+                    <label for="event_day" class="form-label">Fecha</label>
+                    <input type="date" id="event_day" name="event_day" required
+                           class="form-control fecha-evento @error('event_day') is-invalid @enderror"
+                           value="{{ $diaInicial }}">
                 </div>
+
+                {{-- Programa: uno o varios momentos, cada uno con su hora y su lugar --}}
+                <fieldset class="mb-4" id="programa">
+                    <legend class="form-label {{ count($momentos) === 1 ? 'visually-hidden' : '' }}" id="tituloPrograma">Programa</legend>
+                    <div id="listaMomentos" class="{{ count($momentos) === 1 ? 'solo' : '' }}">
+                        @foreach ($momentos as $i => $momento)
+                            @include('events._momento', ['i' => $i, 'momento' => $momento])
+                        @endforeach
+                    </div>
+                    <button type="button" id="agregarMomento" class="btn btn-secondary btn-sm">
+                        <i class="bi bi-plus-lg me-1"></i><span id="agregarMomentoTexto">Agregar otro momento</span>
+                    </button>
+                    <p class="form-text mb-0 mt-2">
+                        Si la ceremonia es en un sitio y la recepción en otro, agrega un momento por cada uno, con su hora y su lugar.
+                        Con la dirección, la invitación trae un botón para abrir el mapa.
+                    </p>
+                    <template id="plantillaMomento">
+                        @include('events._momento', ['i' => '__I__', 'momento' => array_merge($momentoVacio, ['name' => ''])])
+                    </template>
+                </fieldset>
 
                 {{-- Quiénes invitan: desde el WhatsApp de cada uno salen sus invitaciones --}}
                 <fieldset class="mb-4" id="anfitriones">
@@ -179,8 +213,8 @@
 <script>
 (function () {
     const titulo = document.getElementById('title');
-    const fecha = document.getElementById('event_date');
-    const lugar = document.getElementById('location');
+    const dia = document.getElementById('event_day');
+    const esNuevo = @json($event === null);
     const mensaje = document.getElementById('description');
     const burbuja = document.getElementById('vistaPrevia');
     const nota = document.getElementById('vistaPreviaNota');
@@ -201,6 +235,7 @@
         fecha: etiqueta('FECHA'),
         hora: etiqueta('HORA'),
         lugar: etiqueta('LUGAR'),
+        programa: etiqueta('PROGRAMA'),
         enlace: etiqueta('URL'),
         anfitrion: etiqueta('ANFITRION'),
         anfitriones: etiqueta('ANFITRIONES'),
@@ -281,16 +316,167 @@
     const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
     const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
-    function partesDeFecha() {
-        const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(fecha.value);
-        if (!m) return null;
-        const [, a, mes, d, h, min] = m.map(Number);
-        const dia = new Date(a, mes - 1, d).getDay();
-        return {
-            fecha: `${DIAS[dia]} ${d} de ${MESES[mes - 1]} de ${a}`,
-            hora: `${h % 12 === 0 ? 12 : h % 12}:${String(min).padStart(2, '0')} ${h < 12 ? 'a. m.' : 'p. m.'}`,
-        };
+    // "domingo 14 de marzo de 2027" (sin el año cuando acompaña a un momento del programa)
+    function fechaLarga(iso, conAnio = true) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+        if (!m) return '';
+        const [, a, mes, d] = m.map(Number);
+        const texto = `${DIAS[new Date(a, mes - 1, d).getDay()]} ${d} de ${MESES[mes - 1]}`;
+        return conAnio ? `${texto} de ${a}` : texto;
     }
+
+    // "3:00 p. m."
+    function horaCorta(hhmm) {
+        const m = /^(\d{2}):(\d{2})/.exec(hhmm || '');
+        if (!m) return '';
+        const h = Number(m[1]);
+        return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? 'a. m.' : 'p. m.'}`;
+    }
+
+    const sinTildes = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+    /* ---------- Programa: uno o varios momentos, cada uno con su hora y su lugar ---------- */
+
+    const listaMomentos = document.getElementById('listaMomentos');
+    const plantillaMomento = document.getElementById('plantillaMomento');
+    const agregarMomento = document.getElementById('agregarMomento');
+    const tituloPrograma = document.getElementById('tituloPrograma');
+    const NOMBRE_UNICO = @json(\App\Models\Moment::DEFAULT_NAME);
+    const MAXIMO_DE_MOMENTOS = 8;
+    let siguienteMomento = @json($siguienteMomento);
+    // Al crear, el programa se propone solo según el nombre del evento hasta que alguien lo cambia a mano
+    let programaTocado = !esNuevo || @json(old('moments') !== null);
+
+    const filasDeMomento = () => Array.from(listaMomentos.querySelectorAll('.momento'));
+    const campo = (fila, nombre) => fila.querySelector(`[data-campo="${nombre}"]`);
+    const hayVarios = () => filasDeMomento().length > 1;
+    const sinLlenar = (fila) => ['time', 'place', 'address'].every((nombre) => campo(fila, nombre).value.trim() === '');
+
+    function nuevoMomento(nombre = '') {
+        listaMomentos.insertAdjacentHTML('beforeend', plantillaMomento.innerHTML.replaceAll('__I__', String(siguienteMomento)));
+        siguienteMomento += 1;
+        const fila = listaMomentos.lastElementChild;
+        campo(fila, 'name').value = nombre;
+        return fila;
+    }
+
+    // Con un solo momento el formulario se ve como siempre: hora, lugar y dirección
+    function acomodarPrograma() {
+        const varios = hayVarios();
+        listaMomentos.classList.toggle('solo', !varios);
+        tituloPrograma.classList.toggle('visually-hidden', !varios);
+        agregarMomento.hidden = filasDeMomento().length >= MAXIMO_DE_MOMENTOS;
+    }
+
+    // Los momentos como quedarán guardados: ordenados por día y hora
+    function momentos() {
+        return filasDeMomento()
+            .map((fila, orden) => {
+                const otroDia = !fila.querySelector('.momento__otro-dia').hidden && campo(fila, 'date').value;
+                return {
+                    nombre: campo(fila, 'name').value.trim() || NOMBRE_UNICO,
+                    hora: campo(fila, 'time').value,
+                    dia: otroDia || dia.value,
+                    lugar: campo(fila, 'place').value.trim(),
+                    direccion: campo(fila, 'address').value.trim(),
+                    orden,
+                };
+            })
+            .sort((a, b) => `${a.dia}T${a.hora || '99'}`.localeCompare(`${b.dia}T${b.hora || '99'}`) || a.orden - b.orden);
+    }
+
+    // El emoji que acompaña a cada momento (el mismo criterio que usa la app al enviar)
+    function emojiPara(nombre) {
+        if (/^\s*\p{Extended_Pictographic}/u.test(nombre)) return '';
+        const texto = sinTildes(nombre);
+        if (/grado|graduacion/.test(texto)) return '🎓';
+        if (/civil|notaria/.test(texto)) return '💍';
+        if (/ceremonia|misa|iglesia|eucarist|bautizo|bautismo|templo|culto|parroquia|capilla/.test(texto)) return '⛪';
+        if (/recepcion|brindis|coctel/.test(texto)) return '🥂';
+        if (/almuerzo|cena|comida|desayuno|banquete/.test(texto)) return '🍽️';
+        if (/fiesta|celebracion|baile|rumba|festejo/.test(texto)) return '🎉';
+        return '📍';
+    }
+
+    // El programa escrito como llega por WhatsApp
+    function programaEscrito(lista) {
+        const diaDelEvento = lista[0] ? lista[0].dia : '';
+        return lista.map((momento) => {
+            let cuando = horaCorta(momento.hora) || '(la hora)';
+            if (momento.dia && momento.dia !== diaDelEvento) cuando = `${fechaLarga(momento.dia, false)}, ${cuando}`;
+            const titulo = `${emojiPara(momento.nombre)} *${momento.nombre}*`.trim() + ` · ${cuando}`;
+            const sitio = [momento.lugar || '(el lugar)', momento.direccion].filter(Boolean).join(', ');
+            return `${titulo}\n${sitio}`;
+        }).join('\n\n');
+    }
+
+    // Eventos que suelen tener dos momentos en sitios distintos
+    const PROGRAMAS = [
+        { si: /aniversario|despedida/, momentos: [NOMBRE_UNICO] },
+        { si: /boda|matrimonio|nos casamos|casamiento/, momentos: ['Ceremonia', 'Recepción'] },
+        { si: /bautizo|bautismo/, momentos: ['Ceremonia', 'Celebración'] },
+        { si: /comunion|confirmacion/, momentos: ['Misa', 'Celebración'] },
+        { si: /quince|15 anos|xv anos/, momentos: ['Misa', 'Fiesta'] },
+        { si: /grado|graduacion/, momentos: ['Ceremonia de grado', 'Celebración'] },
+    ];
+
+    function proponerPrograma() {
+        if (programaTocado) return;
+        const nombre = sinTildes(titulo.value);
+        const propuesta = (PROGRAMAS.find((p) => p.si.test(nombre)) || { momentos: [NOMBRE_UNICO] }).momentos;
+
+        // Si sobran momentos se quitan desde el final, pero nunca uno que ya tenga datos
+        let filas = filasDeMomento();
+        while (filas.length > propuesta.length && sinLlenar(filas[filas.length - 1])) {
+            filas.pop().remove();
+        }
+        while (filasDeMomento().length < propuesta.length) nuevoMomento();
+        filasDeMomento().forEach((fila, i) => {
+            if (i < propuesta.length) campo(fila, 'name').value = propuesta[i];
+        });
+        acomodarPrograma();
+    }
+
+    // El mensaje sugerido cambia según haya uno o varios momentos
+    function programaCambio() {
+        acomodarPrograma();
+        if (ultimaSugerencia !== null && esSugerido()) ponerSugerencia();
+        else pintar();
+    }
+
+    agregarMomento.addEventListener('click', () => {
+        programaTocado = true;
+        const fila = nuevoMomento();
+        programaCambio();
+        campo(fila, 'name').focus();
+    });
+
+    listaMomentos.addEventListener('click', (evento) => {
+        const fila = evento.target.closest('.momento');
+        if (!fila) return;
+
+        if (evento.target.closest('.quitarMomento')) {
+            programaTocado = true;
+            fila.remove();
+            programaCambio();
+        } else if (evento.target.closest('.otroDia')) {
+            evento.target.closest('.otroDia').hidden = true;
+            fila.querySelector('.momento__otro-dia').hidden = false;
+            campo(fila, 'date').value = campo(fila, 'date').value || dia.value;
+            campo(fila, 'date').focus();
+            pintar();
+        } else if (evento.target.closest('.mismoDia')) {
+            campo(fila, 'date').value = '';
+            fila.querySelector('.momento__otro-dia').hidden = true;
+            fila.querySelector('.otroDia').hidden = false;
+            pintar();
+        }
+    });
+
+    listaMomentos.addEventListener('input', (evento) => {
+        if (evento.target.dataset.campo === 'name') programaTocado = true;
+        pintar();
+    });
 
     /* ---------- Vista previa con el formato de WhatsApp ---------- */
 
@@ -341,22 +527,29 @@
             return;
         }
 
-        const cuando = partesDeFecha();
+        // La fecha, la hora y el lugar del evento son los del primer momento del programa
+        const programa = momentos();
+        const primero = programa[0];
         const texto = plantilla
             .replaceAll(E.nombres, ejemplo.nombres)
             .replaceAll(E.evento, titulo.value.trim() || 'tu evento')
-            .replaceAll(E.fecha, cuando ? cuando.fecha : '(la fecha)')
-            .replaceAll(E.hora, cuando ? cuando.hora : '(la hora)')
-            .replaceAll(E.lugar, lugar.value.trim() || '(el lugar)')
+            .replaceAll(E.fecha, fechaLarga(primero.dia) || '(la fecha)')
+            .replaceAll(E.hora, horaCorta(primero.hora) || '(la hora)')
+            .replaceAll(E.lugar, primero.lugar || '(el lugar)')
+            .replaceAll(E.programa, programaEscrito(programa))
             .replaceAll(E.enlace, ejemplo.enlace)
             .replaceAll(E.anfitriones, enFrase(nombresDeAnfitriones()) || '(los anfitriones)')
             .replaceAll(E.anfitrion, nombresDeAnfitriones()[0] || '(el anfitrión)');
 
         burbuja.hidden = false;
         burbuja.innerHTML = comoWhatsApp(texto);
-        nota.textContent = plantilla.includes(E.enlace)
-            ? 'Los nombres y el enlace son de ejemplo; cada invitado recibe los suyos.'
-            : 'Tu mensaje no tiene el enlace: sin él, el invitado no podrá confirmar. Usa «Enlace» en Insertar.';
+        if (!plantilla.includes(E.enlace)) {
+            nota.textContent = 'Tu mensaje no tiene el enlace: sin él, el invitado no podrá confirmar. Usa «Enlace» en Insertar.';
+        } else if (programa.length > 1 && !plantilla.includes(E.programa)) {
+            nota.textContent = 'Tu mensaje solo muestra la hora y el lugar del primer momento. Usa «Programa» en Insertar para que salgan todos.';
+        } else {
+            nota.textContent = 'Los nombres y el enlace son de ejemplo; cada invitado recibe los suyos.';
+        }
     }
 
     /* ---------- Escribir en el mensaje ---------- */
@@ -464,13 +657,20 @@
     ];
     const GENERAL = { emojis: ['🎉✨', '🥳🙌'], frases: ['Queremos compartir un momento muy especial en buena compañía.', 'Hay un plan que no está completo sin buena compañía.'] };
 
-    const sinTildes = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-
     function sugerencias() {
         const nombre = sinTildes(titulo.value);
         const tipo = TIPOS.find((t) => t.si.test(nombre)) || GENERAL;
         const [e1, e2] = tipo.emojis;
         const [f1, f2] = tipo.frases;
+
+        // Con varios momentos el mensaje lleva el programa completo en vez de una sola hora y un solo lugar
+        if (hayVarios()) {
+            return [
+                `Hola ${E.nombres} ${e1}\n\n${f1}\nEsta es la invitación a *${E.evento}*.\n\n📅 ${E.fecha}\n\n${E.programa}\n\nPara confirmar asistencia:\n${E.enlace}\n\nCon cariño,\n${E.anfitriones}`,
+                `¡Hola ${E.nombres}! ${e2}\n\n${f2}\n*${E.evento}* será el ${E.fecha}.\n\n${E.programa}\n\nConfirmación de asistencia aquí 👇\n${E.enlace}\n\nUn abrazo,\n${E.anfitriones}`,
+                `Hola ${E.nombres} ${e1} Hay invitación a *${E.evento}*, el ${E.fecha}.\n\n${E.programa}\n\nPara confirmar: ${E.enlace}\n— ${E.anfitriones}`,
+            ];
+        }
 
         return [
             `Hola ${E.nombres} ${e1}\n\n${f1}\nEsta es la invitación a *${E.evento}*.\n\n📅 ${E.fecha}\n⏰ ${E.hora}\n📍 ${E.lugar}\n\nPara confirmar asistencia:\n${E.enlace}\n\nCon cariño,\n${E.anfitriones}`,
@@ -495,7 +695,8 @@
 
     titulo.addEventListener('input', () => {
         const escrito = titulo.value.trim().length >= 3;
-        if (escrito && esSugerido() && (ultimaSugerencia !== null || @json($event === null))) ponerSugerencia();
+        if (escrito) proponerPrograma();
+        if (escrito && esSugerido() && (ultimaSugerencia !== null || esNuevo)) ponerSugerencia();
     });
 
     sugerir.addEventListener('click', async () => {
@@ -520,10 +721,13 @@
         if (mensaje.value !== ultimaSugerencia) sugerirTexto.textContent = 'Sugerir mensaje';
         pintar();
     });
-    [titulo, fecha, lugar].forEach((campo) => campo.addEventListener('input', pintar));
+    [titulo, dia].forEach((entrada) => entrada.addEventListener('input', pintar));
+
+    acomodarPrograma();
 
     // Al crear, si ya hay nombre (por ejemplo al volver con un error) y no hay mensaje, se propone uno
-    if (@json($event === null) && mensaje.value.trim() === '' && titulo.value.trim().length >= 3) {
+    if (esNuevo && mensaje.value.trim() === '' && titulo.value.trim().length >= 3) {
+        proponerPrograma();
         ponerSugerencia();
     } else {
         pintar();

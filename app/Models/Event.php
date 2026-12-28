@@ -44,6 +44,61 @@ class Event extends Model
         return $this->hasMany(Host::class, 'event_id')->orderBy('id');
     }
 
+    /**
+     * El programa: uno o varios momentos (ceremonia, recepción...), en orden.
+     * La fecha y el lugar del evento son siempre los del primero.
+     */
+    public function moments()
+    {
+        return $this->hasMany(Moment::class, 'event_id')->orderBy('starts_at')->orderBy('id');
+    }
+
+    /** Hay más de un momento (por ejemplo, misa en un sitio y recepción en otro). */
+    public function tienePrograma(): bool
+    {
+        return $this->moments->count() > 1;
+    }
+
+    /**
+     * El programa escrito para el mensaje de WhatsApp:
+     *
+     *   ⛪ *Ceremonia* · 3:00 p. m.
+     *   Parroquia San José, Cra 10 # 20-30
+     *
+     *   🥂 *Recepción* · 6:00 p. m.
+     *   Salón Los Arrayanes
+     *
+     * Si un momento es otro día, se escribe también la fecha.
+     */
+    public function programa(): string
+    {
+        $momentos = $this->moments;
+
+        // Evento sin momentos guardados: se arma con su fecha y su lugar
+        if ($momentos->isEmpty()) {
+            $momentos = collect([new Moment([
+                'name' => Moment::DEFAULT_NAME,
+                'starts_at' => $this->event_date,
+                'place' => $this->location,
+            ])]);
+        }
+
+        $dia = $this->event_date?->format('Y-m-d');
+
+        return $momentos->map(function (Moment $momento) use ($dia) {
+            $cuando = $momento->horaCorta();
+
+            if ($momento->starts_at && $momento->starts_at->format('Y-m-d') !== $dia) {
+                $cuando = $momento->starts_at->translatedFormat('l j \d\e F').', '.$cuando;
+            }
+
+            $titulo = trim($momento->emoji().' *'.trim((string) $momento->name).'*').($cuando !== '' ? ' · '.$cuando : '');
+            $sitio = $momento->lugarCompleto();
+
+            return $sitio !== '' ? $titulo."\n".$sitio : $titulo;
+        })->implode("\n\n");
+    }
+
     /** "Carolay", "Carolay y Julián", "Ana, Luis y Marta". */
     public static function joinNames(array $names): string
     {
@@ -90,6 +145,6 @@ class Event extends Model
             return '';
         }
 
-        return $this->event_date->format('g:i').($this->event_date->hour < 12 ? ' a. m.' : ' p. m.');
+        return Moment::hora($this->event_date);
     }
 }

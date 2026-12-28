@@ -118,8 +118,10 @@ class SendWhatsAppInvitation implements ShouldQueue
     /**
      * Arma el texto de la invitación con la plantilla del evento. En la
      * descripción se pueden usar: {{NOMBRES_COMPLETOS}}, {{EVENTO}}, {{FECHA}},
-     * {{HORA}}, {{LUGAR}}, {{URL}}, {{ANFITRION}} (quien invita a este invitado)
-     * y {{ANFITRIONES}} (todos los del evento).
+     * {{HORA}}, {{LUGAR}}, {{PROGRAMA}} (todos los momentos, cada uno con su hora
+     * y su lugar), {{URL}}, {{ANFITRION}} (quien invita a este invitado) y
+     * {{ANFITRIONES}} (todos los del evento). {{HORA}} y {{LUGAR}} son los del
+     * primer momento del programa.
      */
     public static function buildMessage(Event $event, Guest $guest): string
     {
@@ -136,7 +138,8 @@ class SendWhatsAppInvitation implements ShouldQueue
             ? implode(', ', array_slice($names, 0, -1)).' y '.end($names)
             : $names[0];
 
-        $plantilla = trim((string) $event->description);
+        // El formulario guarda los saltos de línea como \r\n: se dejan todos iguales
+        $plantilla = trim(str_replace(["\r\n", "\r"], "\n", (string) $event->description));
 
         if ($plantilla === '') {
             $fecha = $event->event_date ? $event->event_date->format('d/m/Y H:i') : '';
@@ -149,13 +152,14 @@ class SendWhatsAppInvitation implements ShouldQueue
         $anfitriones = $event->hostNames();
 
         return str_replace(
-            ['{{NOMBRES_COMPLETOS}}', '{{EVENTO}}', '{{FECHA}}', '{{HORA}}', '{{LUGAR}}', '{{URL}}', '{{ANFITRIONES}}', '{{ANFITRION}}'],
+            ['{{NOMBRES_COMPLETOS}}', '{{EVENTO}}', '{{FECHA}}', '{{HORA}}', '{{LUGAR}}', '{{PROGRAMA}}', '{{URL}}', '{{ANFITRIONES}}', '{{ANFITRION}}'],
             [
                 $fullNames,
                 (string) $event->title,
                 $event->fechaLarga(),
                 $event->horaCorta(),
                 (string) $event->location,
+                $event->programa(),
                 $url,
                 $anfitriones,
                 // Sin anfitrión propio se nombra a todos, para que la frase no quede coja
