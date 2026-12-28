@@ -1,39 +1,59 @@
-<x-guest-layout>
-    <form method="POST" action="{{ route('password.store') }}">
+@extends('layouts.acceso')
+
+@section('titulo', 'Crear contraseña nueva')
+
+@section('contenido')
+    <h1>Crea una contraseña nueva</h1>
+    <p class="panel__intro">Confirma tu correo y elige la contraseña con la que vas a entrar desde ahora.</p>
+
+    @if ($errors->any())
+        <div class="aviso aviso--error" role="alert">{{ $errors->first() }}</div>
+    @endif
+
+    <form method="POST" action="{{ route('password.store') }}" data-ocupado="Guardando contraseña…">
         @csrf
 
-        <!-- Password Reset Token -->
+        {{-- Código del enlace que llegó por correo --}}
         <input type="hidden" name="token" value="{{ $request->route('token') }}">
 
-        <!-- Email Address -->
-        <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email', $request->email)" required autofocus autocomplete="username" />
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
+        <div class="campo">
+            <div class="campo__fila">
+                <label class="campo__etiqueta" for="email">Correo electrónico</label>
+            </div>
+            <div class="campo__control">
+                <input id="email" type="email" name="email" value="{{ old('email', $request->email) }}"
+                    class="campo__entrada @error('email') is-invalid @enderror"
+                    required autocomplete="username" inputmode="email">
+            </div>
         </div>
 
-        <!-- Password -->
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
-            <x-text-input id="password" class="block mt-1 w-full" type="password" name="password" required autocomplete="new-password" />
-            <x-input-error :messages="$errors->get('password')" class="mt-2" />
+        <div class="campo">
+            <div class="campo__fila">
+                <label class="campo__etiqueta" for="password">Contraseña nueva</label>
+            </div>
+            <div class="campo__control">
+                <input id="password" type="password" name="password"
+                    class="campo__entrada campo__entrada--con-boton @error('password') is-invalid @enderror"
+                    required autofocus autocomplete="new-password" minlength="8" aria-describedby="ayuda-clave">
+                <button type="button" class="ver" data-ver="password" aria-pressed="false" aria-controls="password">Mostrar</button>
+            </div>
+            <p class="campo__ayuda" id="ayuda-clave">Mínimo 8 caracteres.</p>
         </div>
 
-        <!-- Confirm Password -->
-        <div class="mt-4">
-            <x-input-label for="password_confirmation" :value="__('Confirm Password')" />
-
-            <x-text-input id="password_confirmation" class="block mt-1 w-full"
-                                type="password"
-                                name="password_confirmation" required autocomplete="new-password" />
-
-            <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
+        <div class="campo">
+            <div class="campo__fila">
+                <label class="campo__etiqueta" for="password_confirmation">Repite la contraseña</label>
+            </div>
+            <div class="campo__control">
+                <input id="password_confirmation" type="password" name="password_confirmation"
+                    class="campo__entrada campo__entrada--con-boton @error('password') is-invalid @enderror"
+                    required autocomplete="new-password" minlength="8">
+                <button type="button" class="ver" data-ver="password_confirmation" aria-pressed="false" aria-controls="password_confirmation">Mostrar</button>
+            </div>
         </div>
 
-        <div class="flex items-center justify-end mt-4">
-            <x-primary-button>
-                {{ __('Reset Password') }}
-            </x-primary-button>
-        </div>
+        <button type="submit" class="boton">Guardar contraseña</button>
     </form>
-</x-guest-layout>
+
+    <p class="panel__volver"><a class="enlace" href="{{ route('login') }}">Volver a iniciar sesión</a></p>
+@endsection
