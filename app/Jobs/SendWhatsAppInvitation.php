@@ -8,6 +8,7 @@ use App\Models\SendInvitation;
 use App\Services\WhatsAppClient;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -21,7 +22,7 @@ class SendWhatsAppInvitation implements ShouldQueue
 {
     use Queueable;
 
-    /** Un solo intento: si falla queda como "failed" y se reenvía a mano. */
+    /** Un solo intento del trabajo: si falla queda como "failed" y se reenvía a mano. */
     public int $tries = 1;
 
     /** Debe ser menor que DB_QUEUE_RETRY_AFTER para que no se tome dos veces. */
@@ -71,7 +72,16 @@ class SendWhatsAppInvitation implements ShouldQueue
                 $detalle = 'No enviado: el invitado no tiene anfitrión asignado.';
             } elseif ($phone !== '') {
                 $mensaje = self::buildMessage($event, $guest);
+                $inicio = microtime(true);
                 $response = $whatsapp->send($phone, $mensaje, $this->media, $anfitrion->whatsappSession());
+
+                // WhatsApp Web a veces se recarga solo justo durante un envío. Es
+                // pasajero: se espera a que vuelva y se intenta una vez más. Solo
+                // si el fallo llegó enseguida, para no pasarse del tiempo del trabajo.
+                if (self::fueRecarga($response) && microtime(true) - $inicio < 15) {
+                    sleep((int) config('services.whatsapp.retry_wait', 8));
+                    $response = $whatsapp->send($phone, $mensaje, $this->media, $anfitrion->whatsappSession());
+                }
 
                 if ($response->successful() && $response->json('success') === true) {
                     $status = SendInvitation::STATUS_SENT;
@@ -97,6 +107,19 @@ class SendWhatsAppInvitation implements ShouldQueue
                 'status' => $status,
                 'message' => $detalle,
             ]
+        );
+    }
+
+    /** ¿El envío falló porque la página de WhatsApp Web se recargó a mitad de camino? */
+    public static function fueRecarga(Response $response): bool
+    {
+        if ($response->successful()) {
+            return false;
+        }
+
+        return (bool) preg_match(
+            '/Execution context was destroyed|Cannot find context|detached Frame|Target closed|Session closed/i',
+            (string) $response->json('error')
         );
     }
 

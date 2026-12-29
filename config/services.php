@@ -45,6 +45,8 @@ return [
     | key: la misma NODE_API_KEY del servicio (32+ caracteres).
     | gap_seconds: pausa entre un mensaje y el siguiente al enviar en cola.
     | timeout: segundos de espera por envío (un video tarda más que un texto).
+    | retry_wait: segundos de espera antes de reintentar cuando WhatsApp Web se
+    |      recargó en pleno envío.
     |
     */
 
@@ -53,6 +55,7 @@ return [
         'key' => env('WHATSAPP_API_KEY'),
         'gap_seconds' => (int) env('WHATSAPP_GAP_SECONDS', 20),
         'timeout' => (int) env('WHATSAPP_TIMEOUT', 150),
+        'retry_wait' => (int) env('WHATSAPP_RETRY_WAIT', 8),
     ],
 
 ];

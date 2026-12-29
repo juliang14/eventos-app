@@ -47,7 +47,10 @@
     {{-- Invitados del evento y estado de su invitación --}}
     <div id="invitations-section" class="card" hidden>
         <div class="card-body">
-            <div class="d-flex flex-wrap gap-2 mb-3" id="resumen"></div>
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <div class="d-flex flex-wrap gap-2" id="resumen"></div>
+                <span class="small text-muted" id="avance" role="status" hidden></span>
+            </div>
 
             <div class="table-responsive">
                 <table id="tablaInvitaciones" class="table table-hover align-middle mb-0">
@@ -281,7 +284,64 @@
     document.addEventListener('whatsapp:lineas', () => { if (selector.value) cargarLineas(); });
 
     /* === CONSULTAR INVITACIONES === */
-    async function cargar() {
+    // Mientras haya invitaciones en cola, la lista se consulta sola.
+    const avance = document.getElementById('avance');
+    const SEGUIR_CADA = 4000;
+    const SEGUIR_MAXIMO = 30 * 60 * 1000;
+    let seguimiento = null;      // temporizador de la siguiente consulta
+    let siguiendoDesde = 0;
+    let turno = 0;               // descarta respuestas de una consulta anterior
+
+    function dejarDeSeguir() {
+        clearTimeout(seguimiento);
+        seguimiento = null;
+        siguiendoDesde = 0;
+        avance.hidden = true;
+    }
+
+    function seguir(cuenta) {
+        clearTimeout(seguimiento);
+        seguimiento = null;
+
+        if (!cuenta.pending) {
+            // Se acabó la cola mientras se miraba: se avisa cómo quedó
+            if (siguiendoDesde) {
+                Swal.fire({
+                    toast: true, position: 'top-end', timer: 6000, showConfirmButton: false,
+                    icon: cuenta.failed ? 'warning' : 'success',
+                    title: cuenta.failed
+                        ? `Terminó el envío: ${cuenta.failed} ${cuenta.failed === 1 ? 'falló' : 'fallaron'}`
+                        : 'Terminó el envío: salieron todas',
+                });
+            }
+            dejarDeSeguir();
+            return;
+        }
+
+        if (!siguiendoDesde) siguiendoDesde = Date.now();
+        if (Date.now() - siguiendoDesde > SEGUIR_MAXIMO) {
+            avance.textContent = 'Sigue habiendo invitaciones en cola. Pulsa «Actualizar» para ver el avance.';
+            avance.hidden = false;
+            return;
+        }
+
+        avance.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>'
+            + `Enviando: ${cuenta.pending === 1 ? 'falta 1' : 'faltan ' + cuenta.pending}. Esta lista se actualiza sola.`;
+        avance.hidden = false;
+        seguimiento = setTimeout(() => cargar(true), SEGUIR_CADA);
+    }
+
+    // Con la pestaña oculta no se consulta; al volver, se pone al día
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { clearTimeout(seguimiento); seguimiento = null; }
+        else if (siguiendoDesde && !seguimiento) cargar(true);
+    });
+
+    // silencioso: refresca sin borrar la tabla (lo usa el seguimiento de la cola)
+    async function cargar(silencioso) {
+        silencioso = silencioso === true;
+        const miTurno = ++turno;
+        if (!silencioso) dejarDeSeguir(); else clearTimeout(seguimiento);
         const eventId = selector.value;
         actualizar.disabled = !eventId;
         seccion.hidden = !eventId;
@@ -291,12 +351,14 @@
 
         document.getElementById('form_event_id').value = eventId;
         document.getElementById('form_event_id_failed').value = eventId;
-        lista.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">Cargando…</td></tr>';
+        if (!silencioso) lista.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">Cargando…</td></tr>';
 
         try {
             const res = await fetch(urls.guests.replace('__ID__', eventId), { headers: jsonHeaders });
             if (!res.ok) throw new Error('El servidor respondió ' + res.status);
-            invitados = await res.json();
+            const datos = await res.json();
+            if (miTurno !== turno) return;      // ya hay una consulta más nueva
+            invitados = datos;
 
             const cuenta = { sent: 0, pending: 0, failed: 0, ninguna: 0 };
             lista.innerHTML = invitados.map((inv) => {
@@ -326,16 +388,23 @@
             ].map(etiqueta).join('');
 
             mostrar(reenviar, cuenta.failed > 0);
+            seguir(cuenta);
         } catch (error) {
+            if (miTurno !== turno) return;
+            if (silencioso) {
+                // Un tropiezo de red no borra la tabla: se vuelve a intentar
+                seguimiento = setTimeout(() => cargar(true), SEGUIR_CADA * 2);
+                return;
+            }
             invitados = [];
             lista.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-4">No se pudieron cargar las invitaciones. ${esc(error.message)}</td></tr>`;
         }
 
-        await cargarLineas();
+        if (!silencioso) await cargarLineas();
     }
 
-    selector.addEventListener('change', cargar);
-    actualizar.addEventListener('click', cargar);
+    selector.addEventListener('change', () => cargar());
+    actualizar.addEventListener('click', () => cargar());
 
     // Antes de enviar por WhatsApp: tiene que haber al menos un anfitrión conectado
     // (entre los elegidos). Devuelve true, y avisa, si no se puede enviar.
@@ -375,7 +444,7 @@
         let html = '';
         if (data.queued) {
             html += `<p><b>En cola de WhatsApp:</b> ${data.queued}</p>
-                     <p class="small text-muted">Salen una por una desde el número de cada anfitrión, con pausa entre mensajes. Pulsa <b>Actualizar</b> para ver el avance.</p>`;
+                     <p class="small text-muted">Salen una por una desde el número de cada anfitrión, con pausa entre mensajes, para que WhatsApp no lo tome como envío masivo. La lista se actualiza sola y avisa al terminar.</p>`;
         }
         if (data.sent || data.failed) {
             html += `<p><b>Enviadas por correo:</b> ${data.sent}</p>
@@ -397,9 +466,9 @@
             const data = await res.json();
 
             if (data.success) {
-                Swal.fire({ icon: data.warning ? 'warning' : 'success', title: data.warning ? 'Enviado en parte' : 'Listo', html: resumenEnvio(data) }).then(cargar);
+                Swal.fire({ icon: data.warning ? 'warning' : 'success', title: data.warning ? 'Enviado en parte' : 'Listo', html: resumenEnvio(data) }).then(() => cargar());
             } else {
-                Swal.fire('No se pudo enviar', data.message || 'Hubo un problema en el envío.', 'error').then(cargar);
+                Swal.fire('No se pudo enviar', data.message || 'Hubo un problema en el envío.', 'error').then(() => cargar());
             }
         } catch (error) {
             Swal.fire('No se pudo enviar', 'No se pudo contactar con el servidor. ' + error.message, 'error');
