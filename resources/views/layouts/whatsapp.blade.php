@@ -12,7 +12,7 @@
       window.EventosWhatsApp (lineas, consultar, abrir, abrirLinea).
 --}}
 <div class="modal fade" id="modalWhatsapp" tabindex="-1" aria-labelledby="modalWhatsappLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
                 <h2 class="modal-title" id="modalWhatsappLabel">WhatsApp de los anfitriones</h2>
@@ -52,6 +52,11 @@
                     </p>
                     <div class="qr" id="qrContainer" aria-live="polite">
                         <div class="spinner-border text-secondary" role="status" aria-label="Cargando"></div>
+                    </div>
+                    {{-- Cuánto le queda al código que está en pantalla --}}
+                    <div class="qr__vigencia" id="qrVigencia" hidden>
+                        <div class="qr__barra"><span id="qrBarra"></span></div>
+                        <p id="qrVigenciaTexto" aria-live="off"></p>
                     </div>
                     <p class="qr__detalle" id="qrDetalle" hidden></p>
                 </div>
@@ -309,12 +314,18 @@ window.EventosWhatsApp = (function () {
         }
 
         if (d.qr) {
-            const imagen = document.createElement('img');
-            imagen.src = d.qr;
-            imagen.alt = 'Código QR para vincular WhatsApp';
-            cajaQr.replaceChildren(imagen);
+            // Solo se cambia la imagen cuando llega un código distinto
+            const puesta = cajaQr.querySelector('img');
+            if (!puesta || puesta.src !== d.qr) {
+                const imagen = document.createElement('img');
+                imagen.src = d.qr;
+                imagen.alt = 'Código QR para vincular WhatsApp';
+                cajaQr.replaceChildren(imagen);
+            }
+            medirVigencia(d);
             return;
         }
+        ocultarVigencia();
 
         if (d.fallo) {
             aviso(d.message || 'No se pudo contactar el servicio de WhatsApp.', d.full ? '' : 'Se vuelve a intentar cada pocos segundos.', 'error');
@@ -333,9 +344,48 @@ window.EventosWhatsApp = (function () {
         aviso(paso[0], nota, 'espera');
     }
 
+    /* ---------- Cuánto dura el código en pantalla ---------- */
+
+    // WhatsApp cambia el código cada cierto tiempo y solo sirve el que está a la vista.
+    // El servicio dice cuánto lleva y cuánto suele durar; aquí se muestra la cuenta regresiva.
+    const vigencia = $('qrVigencia');
+    const barra = $('qrBarra');
+    const vigenciaTexto = $('qrVigenciaTexto');
+    let vence = 0;
+    let dura = 0;
+    let relojVigencia = null;
+
+    function pintarVigencia() {
+        const queda = Math.max(0, Math.ceil((vence - Date.now()) / 1000));
+        barra.style.width = `${Math.max(0, Math.min(100, ((vence - Date.now()) / (dura * 1000)) * 100))}%`;
+        vigencia.classList.toggle('qr__vigencia--poco', queda <= 5);
+        vigenciaTexto.textContent = queda > 5
+            ? `Este código cambia en unos ${queda} s`
+            : (queda > 0 ? `Cambia en ${queda} s: mejor espera el siguiente` : 'Cambiando el código… espera el nuevo antes de escanear');
+    }
+
+    function medirVigencia(d) {
+        if (typeof d.qrLifetime !== 'number' || typeof d.qrAge !== 'number') {
+            ocultarVigencia();
+            return;
+        }
+        dura = Math.max(1, d.qrLifetime);
+        vence = Date.now() + (dura - d.qrAge) * 1000;
+        vigencia.hidden = false;
+        pintarVigencia();
+        if (!relojVigencia) relojVigencia = setInterval(pintarVigencia, 250);
+    }
+
+    function ocultarVigencia() {
+        vigencia.hidden = true;
+        clearInterval(relojVigencia);
+        relojVigencia = null;
+    }
+
     function detenerQr() {
         clearInterval(reloj);
         reloj = null;
+        ocultarVigencia();
     }
 
     function vincular(id, nombre) {
@@ -352,7 +402,7 @@ window.EventosWhatsApp = (function () {
         detalle.hidden = true;
         aviso('Preparando el código…', '', 'espera');
         refrescarQr();
-        reloj = setInterval(refrescarQr, 4000);
+        reloj = setInterval(refrescarQr, 2000);
     }
 
     function mostrarLista() {

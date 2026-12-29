@@ -1007,14 +1007,35 @@ fieldset legend.form-label { float: none; width: auto; font-size: inherit; }
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 260px;
+    min-height: 236px;
     padding: 1rem;
     border: 1px solid var(--linea);
     border-radius: .875rem;
     background: #fff;
 }
 
-.qr img { max-width: 240px; width: 100%; height: auto; }
+.qr img { max-width: 220px; width: 100%; height: auto; }
+
+/* Cuánto le queda al código que está en pantalla */
+.qr__vigencia { margin-top: .6rem; text-align: center; }
+.qr__vigencia p { margin: .35rem 0 0; color: var(--texto-suave); font-size: .875rem; }
+.qr__barra { height: 6px; overflow: hidden; background: var(--linea); border-radius: 999px; }
+.qr__barra span { display: block; height: 100%; width: 100%; background: var(--tinta); border-radius: inherit; transition: width .25s linear; }
+.qr__vigencia--poco .qr__barra span { background: var(--rosa-texto); }
+.qr__vigencia--poco p { color: var(--rosa-texto); font-weight: 600; }
+
+/* Una sola barra de desplazamiento: con una ventana abierta, la página de atrás no se mueve */
+html:has(body.modal-open) { overflow: hidden; }
+
+/* En pantallas bajas la ventana del código cabe sin desplazarse */
+@media (max-height: 720px) {
+    #modalWhatsapp .modal-header { padding-block: .6rem; }
+    #modalWhatsapp .modal-body { padding-block: .75rem; }
+    #modalWhatsapp .modal-body .text-muted { margin-bottom: .6rem; font-size: .9rem; }
+    #modalWhatsapp .modal-footer { padding-block: .5rem; }
+    #modalWhatsapp .qr { min-height: 190px; padding: .6rem; }
+    #modalWhatsapp .qr img { max-width: 176px; }
+}
 
 /* Mientras no hay código: en qué va la conexión */
 .qr__aviso {
