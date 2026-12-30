@@ -13,7 +13,7 @@
         </div>
     </header>
 
-    <form action="{{ route('events.update', $event->id) }}" method="POST">
+    <form action="{{ route('events.update', $event->id) }}" method="POST" enctype="multipart/form-data">
         @csrf
         @method('PUT')
         @include('events._form', ['event' => $event, 'boton' => 'Guardar cambios'])

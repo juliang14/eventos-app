@@ -22,6 +22,13 @@
         ['ANFITRION', 'bi-person-heart', 'Anfitrión', 'El anfitrión que invita a ese invitado'],
         ['ANFITRIONES', 'bi-people', 'Anfitriones', 'Todos los anfitriones del evento'],
     ];
+    // Adjunto de la invitación que ya tiene el evento
+    $adjuntoMaximo = (int) config('services.whatsapp.max_media_mb', 64);
+    [$adjuntoIcono, $adjuntoNombre] = match (pathinfo((string) $event?->media, PATHINFO_EXTENSION)) {
+        'mp4' => ['bi-camera-video', 'un video'],
+        'pdf' => ['bi-file-earmark-pdf', 'un PDF'],
+        default => ['bi-image', 'una imagen'],
+    };
     // Anfitriones: lo que venía escrito (si hubo un error) o los guardados; al crear, una fila vacía
     $anfitriones = old('hosts', $event?->hosts?->map(fn ($h) => ['id' => $h->id, 'name' => $h->name])->all() ?? []);
     if (count($anfitriones) === 0) {
@@ -191,8 +198,38 @@
                     </p>
                 </div>
 
+                {{-- Adjunto de la invitación --}}
+                <div class="mt-4">
+                    <label for="attachment" class="form-label">Video o imagen de la invitación <span class="text-muted fw-normal">(opcional)</span></label>
+
+                    @if ($event?->media)
+                        <div class="adjunto" id="adjuntoActual">
+                            <i class="bi {{ $adjuntoIcono }}" aria-hidden="true"></i>
+                            <span class="adjunto__texto">Este evento ya tiene {{ $adjuntoNombre }} cargado.</span>
+                            <label class="adjunto__quitar">
+                                <input type="checkbox" class="form-check-input" name="remove_attachment" value="1" @checked(old('remove_attachment'))>
+                                Quitarlo
+                            </label>
+                        </div>
+                    @endif
+
+                    <input type="file" id="attachment" name="attachment"
+                           class="form-control @error('attachment') is-invalid @enderror"
+                           accept="video/mp4,video/quicktime,.mp4,.mov,.m4v,image/jpeg,image/png,application/pdf"
+                           data-maximo="{{ $adjuntoMaximo }}">
+                    @error('attachment')
+                        <div class="invalid-feedback d-block">{{ $message }}</div>
+                    @enderror
+                    <div class="invalid-feedback" id="adjuntoError"></div>
+                    <p class="form-text mb-0 mt-2">
+                        Llega por WhatsApp junto con el mensaje. Puede ser un video (MP4 o MOV), una imagen o un PDF, de hasta {{ $adjuntoMaximo }} MB.
+                        Los videos se ajustan solos para que se reproduzcan dentro del chat; después de guardar puede tardar uno o dos minutos.
+                        @if ($event?->media) Si eliges otro archivo, reemplaza al actual. @endif
+                    </p>
+                </div>
+
                 <div class="formulario__pie">
-                    <button type="submit" class="btn btn-primary">{{ $boton }}</button>
+                    <button type="submit" class="btn btn-primary" id="guardarEvento">{{ $boton }}</button>
                     <a href="{{ route('events.index') }}" class="btn btn-secondary">Cancelar</a>
                 </div>
             </div>
@@ -732,6 +769,39 @@
     } else {
         pintar();
     }
+})();
+
+/* Adjunto: se revisa el peso antes de enviar y se avisa que la subida puede tardar */
+(function () {
+    const campo = document.getElementById('attachment');
+    const error = document.getElementById('adjuntoError');
+    const boton = document.getElementById('guardarEvento');
+    const formulario = campo.form;
+    const maximo = Number(campo.dataset.maximo) * 1048576;
+
+    function revisar() {
+        const archivo = campo.files[0];
+        const pesado = !!archivo && archivo.size > maximo;
+        campo.classList.toggle('is-invalid', pesado);
+        error.classList.toggle('d-block', pesado);
+        error.textContent = pesado
+            ? `Ese archivo pesa ${(archivo.size / 1048576).toFixed(0)} MB y el máximo es ${campo.dataset.maximo} MB.`
+            : '';
+        return !pesado;
+    }
+
+    campo.addEventListener('change', revisar);
+    formulario.addEventListener('submit', (evento) => {
+        if (!revisar()) {
+            evento.preventDefault();
+            campo.scrollIntoView({ block: 'center' });
+            return;
+        }
+        if (campo.files[0] && !evento.defaultPrevented) {
+            boton.disabled = true;
+            boton.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Subiendo el archivo…';
+        }
+    });
 })();
 </script>
 @endpush

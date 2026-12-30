@@ -95,6 +95,7 @@
                             <option value="">Sin adjunto</option>
                         </select>
                     </div>
+                    <p class="small text-muted w-100 mb-0 order-last" id="notaAdjunto" role="status" hidden></p>
                     <button type="submit" class="btn btn-primary">
                         <i class="bi bi-send me-1"></i>Enviar a quienes faltan
                     </button>
@@ -400,7 +401,10 @@
             lista.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-4">No se pudieron cargar las invitaciones. ${esc(error.message)}</td></tr>`;
         }
 
-        if (!silencioso) await cargarLineas();
+        if (!silencioso) {
+            cargarAdjuntos(false);
+            await cargarLineas();
+        }
     }
 
     selector.addEventListener('change', () => cargar());
@@ -495,22 +499,57 @@
         enviar(urls.send, formData, 'Reenviando las que fallaron…');
     });
 
-    /* === ADJUNTOS DISPONIBLES EN EL SERVICIO === */
-    (async function () {
-        const select = document.getElementById('mediaSelect');
+    /* === ADJUNTO: el del evento y los copiados a mano al servidor === */
+    const selectAdjunto = document.getElementById('mediaSelect');
+    const notaAdjunto = document.getElementById('notaAdjunto');
+    let esperaAdjunto = null;
+    let turnoAdjunto = 0;
+
+    async function cargarAdjuntos(conservar) {
+        clearTimeout(esperaAdjunto);
+        const miTurno = ++turnoAdjunto;
+        const eventId = selector.value;
+        if (!eventId) return;
+
+        let data = { files: [] };
         try {
-            const response = await fetch(urls.media, { headers: jsonHeaders });
-            const data = await response.json();
-            (data.files ?? []).forEach((file) => {
-                const option = document.createElement('option');
-                option.value = file.name;
-                option.textContent = `${file.name} (${file.sizeMB} MB)`;
-                select.appendChild(option);
-            });
+            const response = await fetch(`${urls.media}?event=${encodeURIComponent(eventId)}`, { headers: jsonHeaders });
+            data = await response.json();
         } catch (error) {
             // Sin la lista se puede enviar igual, solo texto.
         }
-    })();
+        if (miTurno !== turnoAdjunto) return;
+
+        const elegido = conservar ? selectAdjunto.value : null;
+        selectAdjunto.innerHTML = '<option value="">Sin adjunto</option>';
+        let propio = null;
+        (data.files ?? []).forEach((file) => {
+            const option = document.createElement('option');
+            option.value = file.name;
+            option.disabled = file.state !== 'listo';
+            option.textContent = file.event
+                ? (file.state === 'listo' ? `El del evento (${file.sizeMB} MB)` : 'El del evento (preparándose…)')
+                : `${file.name} (${file.sizeMB} MB)`;
+            if (file.event) propio = file;
+            selectAdjunto.appendChild(option);
+        });
+
+        // Por defecto sale el adjunto del evento; si aún se convierte, se espera a que esté
+        if (propio && propio.state === 'listo' && (elegido === null || elegido === '' )) selectAdjunto.value = propio.name;
+        else if (elegido && [...selectAdjunto.options].some((o) => o.value === elegido && !o.disabled)) selectAdjunto.value = elegido;
+
+        let nota = '';
+        if (propio && propio.state === 'convirtiendo') {
+            nota = 'El video del evento se está preparando para que se reproduzca dentro del chat. Queda elegido solo cuando termine.';
+            esperaAdjunto = setTimeout(() => cargarAdjuntos(false), 5000);
+        } else if (propio && propio.state === 'error') {
+            nota = 'El video del evento no se pudo preparar. Vuelve a cargarlo desde «Editar» el evento.';
+        } else if (data.event_media && !propio) {
+            nota = 'El adjunto del evento no está en el servicio de WhatsApp. Vuelve a cargarlo desde «Editar» el evento.';
+        }
+        notaAdjunto.textContent = nota;
+        notaAdjunto.hidden = !nota;
+    }
 })();
 </script>
 @endpush

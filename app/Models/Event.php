@@ -35,8 +35,36 @@ class Event extends Model
         'location',
         'gift_mode',
         'description',
+        'media',
         'user_id',
     ];
+
+    /** Tipos de archivo que se pueden adjuntar a la invitación, con la extensión con que se guardan. */
+    public const MEDIA_TYPES = [
+        'video/mp4' => 'mp4',
+        'video/quicktime' => 'mov',
+        'video/x-m4v' => 'm4v',
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'application/pdf' => 'pdf',
+    ];
+
+    /** Nombre con que el adjunto de este evento se guarda en el servicio de WhatsApp. */
+    public function mediaName(string $extension): string
+    {
+        return 'evento-'.$this->id.'.'.$extension;
+    }
+
+    /** ¿Este nombre es el adjunto de algún evento (y no un archivo copiado a mano al servidor)? */
+    public static function esAdjuntoDeEvento(?string $nombre): bool
+    {
+        return (bool) preg_match('/^evento-\d+\.[a-z0-9]+$/', (string) $nombre);
+    }
+
+    public function mediaEsVideo(): bool
+    {
+        return str_ends_with((string) $this->media, '.mp4');
+    }
 
     /** Quienes organizan el evento e invitan. */
     public function hosts()

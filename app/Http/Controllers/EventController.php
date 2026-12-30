@@ -8,6 +8,7 @@ use App\Models\Moment;
 use App\Services\WhatsAppClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Throwable;
 
@@ -35,11 +36,11 @@ class EventController extends Controller
         return view('events.create');
     }
 
-    public function store(Request $request)
+    public function store(Request $request, WhatsAppClient $whatsapp)
     {
         [$momentos, $anfitriones] = $this->validar($request);
 
-        DB::transaction(function () use ($request, $momentos, $anfitriones) {
+        $event = DB::transaction(function () use ($request, $momentos, $anfitriones) {
             // La fecha y el lugar del evento son los del primer momento del programa
             $event = Event::create([
                 'title'       => $request->title,
@@ -57,10 +58,11 @@ class EventController extends Controller
             foreach ($anfitriones as $anfitrion) {
                 $event->hosts()->create(['name' => $anfitrion['name']]);
             }
+
+            return $event;
         });
 
-        return redirect()->route('events.index')
-                         ->with('success', 'Evento creado correctamente.');
+        return $this->volver('Evento creado correctamente.', $this->guardarAdjunto($request, $event, $whatsapp));
     }
 
     public function show(Event $event)
@@ -128,8 +130,7 @@ class EventController extends Controller
 
         $this->desconectar($whatsapp, $quitados);
 
-        return redirect()->route('events.index')
-                         ->with('success', 'Evento actualizado.');
+        return $this->volver('Evento actualizado.', $this->guardarAdjunto($request, $event, $whatsapp));
     }
 
     /**
@@ -151,8 +152,10 @@ class EventController extends Controller
     public function destroy(Event $event, WhatsAppClient $whatsapp)
     {
         $anfitriones = $event->hosts()->get();
+        $adjunto = $event->media;
         $event->delete();
         $this->desconectar($whatsapp, $anfitriones);
+        $this->borrarAdjunto($whatsapp, $adjunto);
 
         return redirect()->route('events.index')
                          ->with('success', 'Evento eliminado.');
@@ -184,6 +187,16 @@ class EventController extends Controller
             'hosts' => 'nullable|array|max:10',
             'hosts.*.id' => 'nullable|integer',
             'hosts.*.name' => 'nullable|string|max:120',
+            'attachment' => [
+                'nullable', 'file',
+                'mimetypes:'.implode(',', array_keys(Event::MEDIA_TYPES)),
+                'max:'.(config('services.whatsapp.max_media_mb', 64) * 1024),
+            ],
+            'remove_attachment' => 'nullable|boolean',
+        ], [
+            'attachment.uploaded' => 'El archivo no se pudo subir. Revisa que no pese más de '.config('services.whatsapp.max_media_mb', 64).' MB.',
+            'attachment.mimetypes' => 'El adjunto debe ser un video (MP4 o MOV), una imagen (JPG o PNG) o un PDF.',
+            'attachment.max' => 'El adjunto no puede pesar más de '.config('services.whatsapp.max_media_mb', 64).' MB.',
         ]);
 
         $validador->after(function ($validador) use ($request, &$momentos, &$anfitriones) {
@@ -279,6 +292,75 @@ class EventController extends Controller
     }
 
     /** Cierra el WhatsApp de los anfitriones que dejaron de existir (si falla, no bloquea). */
+    private function volver(string $mensaje, ?string $aviso)
+    {
+        $respuesta = redirect()->route('events.index')->with('success', $mensaje);
+
+        return $aviso ? $respuesta->with('warning', $aviso) : $respuesta;
+    }
+
+    /**
+     * Guarda, cambia o quita el adjunto de la invitación. El archivo se entrega al
+     * servicio de WhatsApp, que es quien lo envía; aquí queda solo su nombre.
+     * El evento ya está guardado: si esto falla, se avisa y el evento sigue igual.
+     *
+     * @return string|null aviso para mostrar, si algo no salió bien o falta esperar
+     */
+    private function guardarAdjunto(Request $request, Event $event, WhatsAppClient $whatsapp): ?string
+    {
+        $archivo = $request->file('attachment');
+
+        if (! $archivo) {
+            if ($request->boolean('remove_attachment') && $event->media) {
+                $this->borrarAdjunto($whatsapp, $event->media);
+                $event->update(['media' => null]);
+            }
+
+            return null;
+        }
+
+        $extension = Event::MEDIA_TYPES[$archivo->getMimeType()] ?? null;
+        if (! $extension) {
+            return 'El adjunto no se guardó: el tipo de archivo no se reconoce.';
+        }
+
+        try {
+            $respuesta = $whatsapp->uploadMedia($event->mediaName($extension), $archivo->getRealPath());
+        } catch (Throwable $e) {
+            Log::warning('No se pudo subir el adjunto del evento', ['event' => $event->id, 'error' => $e->getMessage()]);
+
+            return 'El evento se guardó, pero el adjunto no: no se pudo contactar el servicio de WhatsApp. Vuelve a cargarlo desde «Editar».';
+        }
+
+        $nombre = $respuesta->json('name');
+        if (! $respuesta->successful() || ! is_string($nombre) || ! Event::esAdjuntoDeEvento($nombre)) {
+            $motivo = $respuesta->status() === 404
+                ? 'el servicio de WhatsApp instalado es anterior y no recibe adjuntos. Publica la versión nueva de whatsapp-service.'
+                : ($respuesta->json('error') ?: 'el servicio de WhatsApp respondió '.$respuesta->status().'.');
+
+            return 'El evento se guardó, pero el adjunto no: '.$motivo;
+        }
+
+        $event->update(['media' => $nombre]);
+
+        return $respuesta->json('state') === 'convirtiendo'
+            ? 'El video se está preparando para que se reproduzca dentro del chat. Tarda uno o dos minutos; mientras tanto no se puede enviar.'
+            : null;
+    }
+
+    private function borrarAdjunto(WhatsAppClient $whatsapp, ?string $nombre): void
+    {
+        if (! Event::esAdjuntoDeEvento($nombre)) {
+            return;
+        }
+
+        try {
+            $whatsapp->deleteMedia($nombre);
+        } catch (Throwable $e) {
+            Log::warning('No se pudo borrar el adjunto del evento', ['error' => $e->getMessage()]);
+        }
+    }
+
     private function desconectar(WhatsAppClient $whatsapp, $anfitriones): void
     {
         foreach ($anfitriones as $anfitrion) {

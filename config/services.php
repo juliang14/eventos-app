@@ -56,6 +56,9 @@ return [
         'gap_seconds' => (int) env('WHATSAPP_GAP_SECONDS', 20),
         'timeout' => (int) env('WHATSAPP_TIMEOUT', 150),
         'retry_wait' => (int) env('WHATSAPP_RETRY_WAIT', 8),
+        // Tamaño máximo del adjunto del evento. No puede pasar del MAX_MEDIA_MB del
+        // servicio ni de upload_max_filesize de PHP (docker/php.ini).
+        'max_media_mb' => (int) env('WHATSAPP_MAX_MEDIA_MB', 64),
     ],
 
 ];

@@ -13,7 +13,7 @@
         </div>
     </header>
 
-    <form action="{{ route('events.store') }}" method="POST">
+    <form action="{{ route('events.store') }}" method="POST" enctype="multipart/form-data">
         @csrf
         @include('events._form', ['event' => null, 'boton' => 'Crear evento'])
     </form>

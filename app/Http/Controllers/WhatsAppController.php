@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Event;
 use App\Models\Host;
 use App\Services\WhatsAppClient;
 use Illuminate\Http\JsonResponse;
@@ -125,18 +126,34 @@ class WhatsAppController extends Controller
         return $this->cerrar($whatsapp, $host->whatsappSession());
     }
 
-    /** Archivos disponibles para adjuntar a la invitación. */
-    public function media(WhatsAppClient $whatsapp): JsonResponse
+    /**
+     * Archivos disponibles para adjuntar a la invitación de un evento: el que se
+     * cargó en ese evento (marcado como "event") y los copiados a mano al servidor.
+     * Los adjuntos de otros eventos no se muestran.
+     */
+    public function media(Request $request, WhatsAppClient $whatsapp): JsonResponse
     {
+        $propio = $request->filled('event') ? Event::find($request->integer('event'))?->media : null;
+
         try {
             $response = $whatsapp->media();
-
-            return response()->json([
-                'files' => $response->successful() ? ($response->json('files') ?? []) : [],
-            ]);
+            $archivos = $response->successful() ? ($response->json('files') ?? []) : [];
         } catch (Throwable $e) {
-            return response()->json(['files' => []]);
+            return response()->json(['files' => [], 'event_media' => $propio]);
         }
+
+        $archivos = collect($archivos)
+            ->filter(fn ($a) => is_array($a) && isset($a['name'])
+                && (! Event::esAdjuntoDeEvento($a['name']) || $a['name'] === $propio))
+            ->map(fn ($a) => [
+                'name' => $a['name'],
+                'sizeMB' => $a['sizeMB'] ?? 0,
+                'state' => $a['state'] ?? 'listo',
+                'event' => $a['name'] === $propio,
+            ])
+            ->values();
+
+        return response()->json(['files' => $archivos, 'event_media' => $propio]);
     }
 
     private function verQr(WhatsAppClient $whatsapp, ?string $sesion): JsonResponse

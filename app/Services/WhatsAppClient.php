@@ -68,6 +68,31 @@ class WhatsAppClient
     }
 
     /**
+     * Sube un adjunto al servicio con el nombre indicado (lo decide la aplicación,
+     * nunca el navegador). El servicio responde con el nombre final y si un video
+     * quedó listo o se está convirtiendo.
+     */
+    public function uploadMedia(string $nombre, string $ruta): Response
+    {
+        $archivo = fopen($ruta, 'rb');
+
+        try {
+            return $this->http(120)
+                ->withBody($archivo, 'application/octet-stream')
+                ->put('/media/'.rawurlencode($nombre));
+        } finally {
+            if (is_resource($archivo)) {
+                fclose($archivo);
+            }
+        }
+    }
+
+    public function deleteMedia(string $nombre): Response
+    {
+        return $this->http()->delete('/media/'.rawurlencode($nombre));
+    }
+
+    /**
      * Envía un mensaje por el número indicado. $media es el nombre de un archivo
      * de la carpeta de medios del servicio (por ejemplo "invitacion.mp4"), o null
      * para solo texto.

@@ -198,7 +198,7 @@ class SendInvitationController extends Controller
             // 💬 WhatsApp: se encola (el estado pasa a "sent" o "failed" cuando sale cada mensaje)
             $cola = ['queued' => 0, 'sin_anfitrion' => 0, 'sin_conectar' => []];
             if ($porWhatsApp) {
-                $cola = $this->queueWhatsApp($event, $guests, $data['media'] ?? null, $conectados);
+                $cola = $this->queueWhatsApp($event, $guests, $this->adjuntoPermitido($event, $data['media'] ?? null), $conectados);
                 $queuedCount = $cola['queued'];
             }
 
@@ -263,7 +263,7 @@ class SendInvitationController extends Controller
         }
 
         try {
-            $cola = $this->queueWhatsApp($event, $guests, $data['media'] ?? null, $conectados);
+            $cola = $this->queueWhatsApp($event, $guests, $this->adjuntoPermitido($event, $data['media'] ?? null), $conectados);
         } catch (Throwable $e) {
             return response()->json([
                 'success' => false,
@@ -375,6 +375,20 @@ class SendInvitationController extends Controller
      * @param  array<string, bool>  $conectados  números conectados (ver numerosConectados)
      * @return array{queued: int, sin_anfitrion: int, sin_conectar: array<string, int>}
      */
+    /**
+     * El adjunto de un evento solo sale con las invitaciones de ese evento: si el
+     * navegador pide el de otro, se envía sin adjunto. Los archivos copiados a
+     * mano al servidor se pueden usar en cualquiera.
+     */
+    private function adjuntoPermitido(Event $event, ?string $media): ?string
+    {
+        if ($media === null || $media === '') {
+            return null;
+        }
+
+        return Event::esAdjuntoDeEvento($media) && $media !== $event->media ? null : $media;
+    }
+
     private function queueWhatsApp(Event $event, $guests, ?string $media, array $conectados): array
     {
         $pause = max(5, (int) config('services.whatsapp.gap_seconds', 20));
