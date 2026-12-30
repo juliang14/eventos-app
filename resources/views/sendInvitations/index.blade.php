@@ -64,6 +64,7 @@
                             <th>Correo</th>
                             <th>Canal</th>
                             <th>Actualizado</th>
+                            <th><span class="visually-hidden">Enviar</span></th>
                         </tr>
                     </thead>
                     <tbody id="invitation-list"></tbody>
@@ -119,6 +120,9 @@
             </div>
             <p class="form-text mb-0 mt-2">
                 «Enviar a quienes faltan» solo incluye a quienes aparecen como <b>Sin enviar</b>; nadie recibe la invitación dos veces.
+                Si cambiaste el mensaje o el adjunto, usa <b>Reenviar</b> en la fila de cada persona.
+                <span class="d-none" id="reenviarEnviadasFrase">También puedes
+                <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="reenviarEnviadas">reenviar a todas las que ya la recibieron</button>.</span>
                 Si el WhatsApp de un anfitrión no está conectado, sus invitaciones se quedan sin enviar: nunca salen desde otro número.
             </p>
         </div>
@@ -150,6 +154,8 @@
     const sinEvento = document.getElementById('sinEvento');
     const resumen = document.getElementById('resumen');
     const reenviar = document.getElementById('resendFailedForm');
+    const reenviarEnviadas = document.getElementById('reenviarEnviadas');
+    const reenviarEnviadasFrase = document.getElementById('reenviarEnviadasFrase');
     const tarjetaAnfitriones = document.getElementById('tarjetaAnfitriones');
     const listaAnfitriones = document.getElementById('anfitrionesEnvio');
     const notaAnfitriones = document.getElementById('notaAnfitriones');
@@ -352,7 +358,7 @@
 
         document.getElementById('form_event_id').value = eventId;
         document.getElementById('form_event_id_failed').value = eventId;
-        if (!silencioso) lista.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">Cargando…</td></tr>';
+        if (!silencioso) lista.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">Cargando…</td></tr>';
 
         try {
             const res = await fetch(urls.guests.replace('__ID__', eventId), { headers: jsonHeaders });
@@ -378,8 +384,9 @@
                         <td>${esc(inv.email) || '—'}</td>
                         <td>${textos.canal[inv.invitation?.channel] ?? '—'}</td>
                         <td class="text-muted text-nowrap">${esc(inv.invitation?.updated_at) || '—'}</td>
+                        <td class="text-end text-nowrap">${botonDe(inv, estado)}</td>
                     </tr>`;
-            }).join('') || '<tr><td colspan="8" class="text-center text-muted py-4">Este evento todavía no tiene invitados.</td></tr>';
+            }).join('') || '<tr><td colspan="9" class="text-center text-muted py-4">Este evento todavía no tiene invitados.</td></tr>';
 
             resumen.innerHTML = [
                 [`${cuenta.sent} enviadas`, 'bg-success'],
@@ -389,6 +396,7 @@
             ].map(etiqueta).join('');
 
             mostrar(reenviar, cuenta.failed > 0);
+            reenviarEnviadasFrase.classList.toggle('d-none', cuenta.sent === 0);
             seguir(cuenta);
         } catch (error) {
             if (miTurno !== turno) return;
@@ -398,7 +406,7 @@
                 return;
             }
             invitados = [];
-            lista.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-4">No se pudieron cargar las invitaciones. ${esc(error.message)}</td></tr>`;
+            lista.innerHTML = `<tr><td colspan="9" class="text-center text-danger py-4">No se pudieron cargar las invitaciones. ${esc(error.message)}</td></tr>`;
         }
 
         if (!silencioso) {
@@ -487,6 +495,60 @@
         if (faltaWhatsApp(channel, formData.get('host_id'))) return;
 
         enviar(channel === 'whatsapp' ? urls.sendWhatsApp : urls.send, formData, 'Enviando invitaciones…');
+    });
+
+    /* === ENVIAR O REENVIAR A UNA PERSONA, O A TODAS LAS QUE YA LA RECIBIERON === */
+    // El botón de cada fila: enviar si falta, reenviar si ya salió o falló
+    function botonDe(inv, estado) {
+        if (estado === 'pending') return '<span class="text-muted small">En cola</span>';
+        const reenvio = estado === 'sent' || estado === 'failed';
+        return `<button type="button" class="btn btn-secondary btn-sm" data-enviar="${inv.guest_id}">
+                    <i class="bi ${reenvio ? 'bi-arrow-repeat' : 'bi-send'} me-1" aria-hidden="true"></i>${reenvio ? 'Reenviar' : 'Enviar'}
+                </button>`;
+    }
+
+    function enviarA(ids, tituloEspera) {
+        const formData = new FormData(document.getElementById('sendAllForm'));
+        formData.delete('host_id');     // la lista ya dice a quiénes
+        ids.forEach((id) => formData.append('guest_ids[]', id));
+        if (faltaWhatsApp(formData.get('channel'), null)) return;
+
+        enviar(urls.send, formData, tituloEspera);
+    }
+
+    lista.addEventListener('click', async (evento) => {
+        const boton = evento.target.closest('[data-enviar]');
+        if (!boton) return;
+        const inv = invitados.find((i) => String(i.guest_id) === boton.dataset.enviar);
+        if (!inv) return;
+
+        if (inv.invitation?.status === 'sent') {
+            const respuesta = await Swal.fire({
+                icon: 'question',
+                title: `¿Reenviar a ${inv.guest_name}?`,
+                text: 'Ya la recibió. Le llega otra vez, con el mensaje y el adjunto como están ahora.',
+                showCancelButton: true, confirmButtonText: 'Reenviar', cancelButtonText: 'Cancelar',
+            });
+            if (!respuesta.isConfirmed) return;
+        }
+        enviarA([inv.guest_id], 'Enviando la invitación…');
+    });
+
+    reenviarEnviadas.addEventListener('click', async () => {
+        const anfitrion = document.getElementById('hostSelect').value;
+        const ya = invitados.filter((i) => i.invitation?.status === 'sent' && (!anfitrion || String(i.host_id) === anfitrion));
+        if (!ya.length) {
+            Swal.fire('Nada por reenviar', 'Con el anfitrión elegido no hay invitaciones enviadas.', 'info');
+            return;
+        }
+        const respuesta = await Swal.fire({
+            icon: 'warning',
+            title: ya.length === 1 ? '¿Reenviar a 1 persona?' : `¿Reenviar a ${ya.length} personas?`,
+            html: 'Ya recibieron la invitación y les llega otra vez, con el mensaje y el adjunto como están ahora.'
+                + '<br>Salen una por una, con pausa. Repetir mensajes a muchas personas es lo que más expone un número a que WhatsApp lo bloquee.',
+            showCancelButton: true, confirmButtonText: 'Sí, reenviar', cancelButtonText: 'Cancelar',
+        });
+        if (respuesta.isConfirmed) enviarA(ya.map((i) => i.guest_id), 'Reenviando las invitaciones…');
     });
 
     /* === REENVIAR FALLIDAS === */

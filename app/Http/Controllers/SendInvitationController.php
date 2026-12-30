@@ -88,7 +88,7 @@ class SendInvitationController extends Controller
         $data = $request->validate([
             'event_id' => 'required|exists:ev_events,id',
             'channel' => 'required|in:email,whatsapp,both',
-            'guest_ids' => 'sometimes|array',
+            'guest_ids' => 'sometimes|array|max:2000',
             'guest_ids.*' => 'integer|exists:ev_guests,id',
             'resend_failed' => 'sometimes|boolean',
             'host_id' => 'nullable|integer',
@@ -115,8 +115,15 @@ class SendInvitationController extends Controller
             $guestsQuery->where('host_id', $data['host_id']);
         }
 
+        // Envío o reenvío a personas elegidas: entran aunque ya la hayan recibido,
+        // menos quien todavía está en cola (para que no le salga dos veces seguidas)
         if (!empty($data['guest_ids'])) {
-            $guestsQuery->whereIn('id', $data['guest_ids']);
+            $enCola = SendInvitation::where('event_id', $event->id)
+                ->where('status', SendInvitation::STATUS_PENDING)
+                ->where('updated_at', '>=', now()->subHours(3))
+                ->pluck('guest_id');
+
+            $guestsQuery->whereIn('id', $data['guest_ids'])->whereNotIn('id', $enCola);
         }
 
         // Envío general: solo a quienes faltan (ver idsYaAtendidos)
